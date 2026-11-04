@@ -22,9 +22,9 @@ def setup_benchmarks_symlink() -> int:
     """
     tests_dir = Path(__file__).parent
     symlink_path = tests_dir / "vnncomp_benchmarks"
-    # corpus at <rover_project>/vnncomp_benchmarks/benchmarks
+    # corpus at <rover_project>/vnncomp_benchmarks/historical/1.0
     benchmarks_dir = (
-        tests_dir / ".." / ".." / ".." / ".." / "vnncomp_benchmarks" / "benchmarks"
+        tests_dir / ".." / ".." / ".." / ".." / "vnncomp_benchmarks" / "historical" / "1.0"
     ).resolve()
 
     if not benchmarks_dir.exists():
