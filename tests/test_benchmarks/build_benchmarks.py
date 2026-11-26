@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build script to set up benchmark symlinks for torchonnx tests.
 
-Links the vnncomp_benchmarks corpus (cloned as a sibling of the rover_alpha
+Links the vnncomp_benchmarks corpus (cloned as a sibling of the POVA
 repo) into ``tests/test_benchmarks/`` so the benchmark conversion / verification
 suites can discover ONNX models.
 """
