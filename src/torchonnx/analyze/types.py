@@ -145,7 +145,7 @@ class OperatorClass(StrEnum):
     OPERATION = "operation"
     """Stateless function (reshape, transpose, pad)."""
     OPERATOR = "operator"
-    """Stateless math operator (+, -, *, @)."""
+    """Stateless math operator (+, -, ``*``, @)."""
 
 
 @dataclass(frozen=True)

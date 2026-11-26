@@ -73,6 +73,7 @@ def _filter_state_dict(
 
     A module's ``load_state_dict`` (strict) rejects keys the class does
     not declare. Two sources of orphan keys exist:
+
     - buffers registered then pruned as unused (``removed_buffers``);
     - constants the generator inlined as literals (e.g. a Reshape shape
       emitted as ``x.reshape(-1, 784)``) yet still exported to the

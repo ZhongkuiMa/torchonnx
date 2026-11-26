@@ -154,10 +154,10 @@ def _handle_concat(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -
         batch dimension = 1 need to be expanded to match the dynamic batch size
         of variable inputs.
 
-        :param layer: Semantic layer IR.
+    :param layer: Semantic layer IR.
     :param layer_name_mapping: Mapping from ONNX layer name to clean Python name (unused).
 
-        :return: Generated code line
+    :return: Generated code line
     """
     output = layer.outputs[0].code_name
     input_codes, axis_value = _prepare_concat_inputs(layer)
@@ -294,11 +294,11 @@ def _handle_pad(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -> s
 def _format_bound_arg(bound_name: str, bound_input, both_bounds_constant: bool) -> str | None:
     """Format a clamp bound argument (min or max).
 
-        :param bound_name: Name of bound ('min' or 'max').
+    :param bound_name: Name of bound ('min' or 'max').
     :param bound_input: Input tensor info.
     :param both_bounds_constant: Whether both min and max are constant.
 
-        :return: Formatted argument string or None
+    :return: Formatted argument string or None
     """
     if _is_absent_input(bound_input):
         return None
@@ -319,10 +319,10 @@ def _handle_clip(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -> 
         Uses literals for constant min/max values when BOTH are constants.
         This ensures type consistency (PyTorch doesn't allow mixing scalar and tensor bounds).
 
-        :param layer: Semantic layer IR.
+    :param layer: Semantic layer IR.
     :param layer_name_mapping: Mapping from ONNX layer name to clean Python name.
 
-        :return: Generated code line
+    :return: Generated code line
     """
     output = layer.outputs[0].code_name
 
@@ -376,10 +376,10 @@ def _handle_gather(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -
         ONNX Gather: data[indices] along axis
         Uses ``torch.select`` for scalar constant indices, otherwise index_select.
 
-        :param layer: Semantic layer IR.
+    :param layer: Semantic layer IR.
     :param layer_name_mapping: Mapping from ONNX layer name to clean Python name.
 
-        :return: Generated code line
+    :return: Generated code line
     """
     output = layer.outputs[0].code_name
 
@@ -445,10 +445,10 @@ def _handle_constant_of_shape(layer: SemanticLayerIR, layer_name_mapping: dict[s
 
         Creates a tensor of given shape filled with a constant value.
 
-        :param layer: Semantic layer IR.
+    :param layer: Semantic layer IR.
     :param layer_name_mapping: Mapping from ONNX layer name to clean Python name.
 
-        :return: Generated code line
+    :return: Generated code line
     """
     output = layer.outputs[0].code_name
 
@@ -508,10 +508,10 @@ def _handle_arange(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -
         Uses literals for constant arguments to avoid buffer initialization.
         Creates arange on the same device as the model.
 
-        :param layer: Semantic layer IR.
+    :param layer: Semantic layer IR.
     :param layer_name_mapping: Mapping from ONNX layer name to clean Python name.
 
-        :return: Generated code line
+    :return: Generated code line
     """
     output = layer.outputs[0].code_name
 
@@ -556,14 +556,14 @@ def _generate_literal_slice(
 ) -> str:
     """Generate Python literal slicing code.
 
-        :param data: Data variable name.
+    :param data: Data variable name.
     :param starts: Start indices.
     :param ends: End indices.
     :param axes: Axes to slice.
     :param steps: Step sizes.
     :param output: Output variable name.
 
-        :return: Generated code
+    :return: Generated code
     """
     slice_parts = {}
 
@@ -601,14 +601,14 @@ def _try_narrow_slice(
 ) -> str | None:
     """Try to use torch.narrow for single-axis constant slicing.
 
-        :param data: Data variable name.
+    :param data: Data variable name.
     :param starts_input: Starts input (should be ConstantInfo).
     :param ends_input: Ends input (should be ConstantInfo).
     :param axes_input: Axes input.
     :param steps_input: Steps input.
     :param output: Output variable name.
 
-        :return: Generated code or None if narrow can't be used
+    :return: Generated code or None if narrow can't be used
     """
     # Get axes and steps values
     if _is_absent_input(axes_input):
@@ -654,10 +654,10 @@ def _normalize_int64_max(values):
 def _encode_slice_input(input_val, default: str) -> str:
     """Encode a slice input (constant or variable) as code.
 
-        :param input_val: Input value (ConstantInfo, VariableInfo, or None).
+    :param input_val: Input value (ConstantInfo, VariableInfo, or None).
     :param default: Default value if input is None.
 
-        :return: Code representation
+    :return: Code representation
     """
     if _is_absent_input(input_val):
         return default
@@ -678,10 +678,10 @@ def _handle_slice(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) ->
         When axes/steps are constant but starts/ends are dynamic, uses torch.narrow.
         Otherwise uses dynamic_slice helper for runtime slicing.
 
-        :param layer: Semantic layer IR.
+    :param layer: Semantic layer IR.
     :param layer_name_mapping: Mapping from ONNX layer name to clean Python name.
 
-        :return: Generated code line
+    :return: Generated code line
     """
     output = layer.outputs[0].code_name
 
@@ -827,12 +827,12 @@ def _convert_expand_semantics(data_shape: tuple[int, ...], target_shape: list[in
         In ONNX: if target[i]==1 and data[i]!=1, expand keeps original dimension.
         This function converts to PyTorch format using -1 to indicate "keep original".
 
-        :param data_shape: Input data shape.
+    :param data_shape: Input data shape.
     :param target_shape: Target shape from constant.
 
 
 
-        :return: Converted shape with -1 for dimensions to keep
+    :return: Converted shape with -1 for dimensions to keep
     """
     converted = []
     data_ndim = len(data_shape)
@@ -899,11 +899,11 @@ def _handle_expand_runtime_shape(
 ) -> str:
     """Handle expand with runtime shape input.
 
-        :param data: Code name for data input.
+    :param data: Code name for data input.
     :param shape_input: Runtime shape input.
     :param output: Output variable name.
 
-        :return: Generated code
+    :return: Generated code
     """
     ctx = _get_ctx()
     ctx.needs_dynamic_expand = True
@@ -1119,6 +1119,7 @@ def _handle_linear(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -
     ONNX Gemm behavior depends on transB attribute:
       - transB=0 (default): weight shape = (in_features, out_features) -> needs transpose
       - transB=1: weight shape = (out_features, in_features) -> already correct
+
     PyTorch F.linear expects: weight shape = (out_features, in_features)
 
     :param layer: Semantic layer IR.
@@ -1192,10 +1193,10 @@ def _handle_conv(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -> 
 
         Determines whether to use F.conv1d, F.conv2d, or F.conv3d based on shape information.
 
-        :param layer: Semantic layer IR.
+    :param layer: Semantic layer IR.
     :param layer_name_mapping: Mapping from ONNX layer name to clean Python name.
 
-        :return: Generated code line
+    :return: Generated code line
     """
     output = layer.outputs[0].code_name
 

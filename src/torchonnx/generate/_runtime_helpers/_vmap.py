@@ -135,13 +135,13 @@ def dynamic_slice(data, starts, ends, axes=None, steps=None, slice_lengths=None)
 def scatter_nd(data, indices, updates, reduction="none", valid=None):
     """Vmap-compatible PyTorch equivalent of ONNX ScatterND.
 
-    Uses functional torch.scatter instead of in-place index_put_ so the helper
+    Uses functional torch.scatter instead of in-place ``index_put_`` so the helper
     composes with vmap and functorch transforms.
 
     Shapes (ONNX semantics):
-        data:    (D0, D1, ..., D_{n-1})
-        indices: (*outer, K) with K <= n
-        updates: (*outer, D_K, D_{K+1}, ..., D_{n-1})  -- one slice per outer position
+        data:    ``(D0, D1, ..., D_{n-1})``
+        indices: ``(*outer, K)`` with K <= n
+        updates: ``(*outer, D_K, D_{K+1}, ..., D_{n-1})``  -- one slice per outer position
 
     The previous implementation computed strides only over the first K
     dimensions and then flattened ``updates`` directly, which silently
@@ -156,7 +156,7 @@ def scatter_nd(data, indices, updates, reduction="none", valid=None):
         updates: Values to scatter (see shape rule above)
         reduction: "none" or "add"
         valid: Optional validity flag (scalar tensor). If provided and < 0.5,
-               returns data unchanged (simulates empty scatter from empty slices).
+        returns data unchanged (simulates empty scatter from empty slices).
     """
     indices = indices.to(torch.long)
     updates = updates.to(data.dtype)
