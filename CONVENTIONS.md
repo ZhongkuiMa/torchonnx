@@ -218,7 +218,7 @@ def convert(self, onnx_path: str, output_dir: str | None = None) -> str:
 |---|------|-----------|
 | 12.1 | `presets.py` defines benchmark model lists and utility functions | ☐ |
 | 12.2 | Module-level tuples for model name constants — `BENCHMARKS_WITHOUT_BATCH_DIM` | ☐ |
-| 12.3 | `if_has_batch_dim(model_name)` helper for batch dimension detection | ☐ |
+| 12.3 | `has_batch_dim(onnx_path)` matches no-batch path components and filenames | ☐ |
 
 ---
 

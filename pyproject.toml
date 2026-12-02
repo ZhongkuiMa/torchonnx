@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "torchonnx"
 version = "2026.11.1"
-description = "PyTorch to ONNX model conversion and utilities"
+description = "ONNX-to-PyTorch model compiler and utilities"
 readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "MIT"}

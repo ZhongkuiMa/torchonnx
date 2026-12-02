@@ -63,12 +63,14 @@ model_proto = TorchONNX.preprocess("model.onnx", target_opset=20)
 
 ### Benchmark presets
 
-`BENCHMARKS_WITHOUT_BATCH_DIM` is a set of benchmark names that lack a batch dimension. Use `if_has_batch_dim(benchmark_name)` to check whether a model from a given benchmark includes one:
+`BENCHMARKS_WITHOUT_BATCH_DIM` lists benchmark path components and model
+filenames that lack a batch dimension. Use `has_batch_dim(onnx_path)` to check
+an ONNX model path:
 
 ```python
-from torchonnx import BENCHMARKS_WITHOUT_BATCH_DIM, if_has_batch_dim
+from torchonnx import BENCHMARKS_WITHOUT_BATCH_DIM, has_batch_dim
 
-has_batch = if_has_batch_dim("acasxu")
+has_batch = has_batch_dim("models/acasxu/model.onnx")
 ```
 
 ### API reference
@@ -79,7 +81,7 @@ has_batch = if_has_batch_dim("acasxu")
 | `.convert(onnx_path, benchmark_name, target_py_path, target_pth_path, vmap_mode=True)` | Compile ONNX to PyTorch (`.py` + `.pth`) |
 | `.preprocess(onnx_path, target_opset, infer_shapes, clear_docstrings)` | Load, validate, and normalize ONNX model (static method) |
 | `BENCHMARKS_WITHOUT_BATCH_DIM` | Set of benchmark names without a batch dimension |
-| `if_has_batch_dim(benchmark_name)` | Return whether the benchmark model includes a batch dimension |
+| `has_batch_dim(onnx_path)` | Return whether the model path includes a batch dimension |
 
 ## Compiler Pipeline
 

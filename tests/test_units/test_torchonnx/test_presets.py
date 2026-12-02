@@ -11,7 +11,13 @@ __docformat__ = "restructuredtext"
 
 import pytest
 
+from torchonnx import has_batch_dim as public_has_batch_dim
 from torchonnx.presets import BENCHMARKS_WITHOUT_BATCH_DIM, has_batch_dim
+
+
+def test_public_facade_exports_batch_dimension_helper():
+    """The documented root import resolves to the canonical helper."""
+    assert public_has_batch_dim is has_batch_dim
 
 
 class TestHasBatchDim:
