@@ -125,7 +125,7 @@ class TorchONNX:
     normalize -> build IR -> analyze semantics -> generate code -> simplify + export.
 
     :param verbose: Print stage-by-stage progress.
-    :param use_shapeonnx: Use shapeonnx for shape inference instead of onnxruntime.
+    :param use_shapeonnx: Prefer optional ShapeONNX over ONNX's built-in shape inference.
     """
 
     def __init__(self, verbose: bool = False, use_shapeonnx: bool = False):

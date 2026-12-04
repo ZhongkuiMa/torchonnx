@@ -14,10 +14,22 @@ Compile ONNX models into standalone PyTorch code (`.py` module + `.pth` state di
 ```bash
 git clone https://github.com/ZhongkuiMa/torchonnx.git
 cd torchonnx
-pip install -e ".[dev]"
+pip install -e .
 ```
 
-**Requirements:** Python 3.11+, PyTorch, onnx, onnxruntime, numpy
+ShapeONNX is an optional shape-inference provider. Install it only when using
+`TorchONNX(use_shapeonnx=True)`; otherwise TorchONNX uses ONNX's built-in shape
+inference. If the optional provider is unavailable or rejects a graph, the
+converter warns and falls back to ONNX inference.
+
+```bash
+pip install -e ".[shapeonnx]"
+```
+
+Contributors install the test and tooling dependencies, including ONNX Runtime
+and ShapeONNX, with `pip install -e ".[dev]"`.
+
+**Requirements:** Python 3.11+, PyTorch, ONNX, NumPy
 
 ## Quick Start
 

@@ -17,6 +17,7 @@ Test Coverage:
 __docformat__ = "restructuredtext"
 
 import contextlib
+import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -542,6 +543,23 @@ class TestShapeONNXIntegration:
         with pytest.warns(UserWarning, match="ShapeONNX inference failed"):
             result = _infer_shapes(model, use_shapeonnx=True)
         assert isinstance(result, onnx.ModelProto)
+
+    def test_missing_shapeonnx_extra_falls_back_to_onnx(self):
+        """Requesting an uninstalled optional provider retains ONNX inference."""
+        x = onnx.helper.make_tensor_value_info("X", onnx.TensorProto.FLOAT, [1, 3])
+        y = onnx.helper.make_tensor_value_info("Y", onnx.TensorProto.FLOAT, [1, 3])
+        node = onnx.helper.make_node("Identity", inputs=["X"], outputs=["Y"])
+        graph = onnx.helper.make_graph([node], "MissingShapeONNX", [x], [y])
+        model = onnx.helper.make_model(graph, opset_imports=[onnx.helper.make_opsetid("", 13)])
+
+        with (
+            patch.dict(sys.modules, {"shapeonnx": None}),
+            pytest.warns(UserWarning, match="ShapeONNX inference failed"),
+        ):
+            result = _infer_shapes(model, use_shapeonnx=True)
+
+        assert isinstance(result, onnx.ModelProto)
+        assert result.graph.output[0].type.tensor_type.shape.dim[1].dim_value == 3
 
     def test_shapeonnx_receives_explicit_batch_policy(self):
         """Forward the caller's batch policy instead of forcing a batch axis."""

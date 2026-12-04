@@ -1,0 +1,119 @@
+"""Build a wheel and verify TorchONNX's published dependency boundary."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+from email.parser import BytesParser
+from pathlib import Path
+
+from packaging.markers import default_environment
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+
+_SHAPEONNX_URL = (
+    "git+https://github.com/ZhongkuiMa/shapeonnx.git@bac42aaf9d6e784546ebe38ed9e57031dffdbacf"
+)
+
+
+def _build_wheel(project_root: Path, output_dir: Path) -> Path:
+    """Build and return the only wheel produced in ``output_dir``."""
+    source_dir = output_dir / "source"
+    source_dir.mkdir()
+    for filename in ("LICENSE", "README.md", "pyproject.toml"):
+        shutil.copy2(project_root / filename, source_dir / filename)
+    shutil.copytree(project_root / "src", source_dir / "src")
+
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "build",
+            "--wheel",
+            "--no-isolation",
+            "--outdir",
+            str(output_dir),
+        ],
+        cwd=source_dir,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if completed.returncode != 0:
+        raise RuntimeError(
+            f"Wheel build failed:\nstdout:\n{completed.stdout}\nstderr:\n{completed.stderr}"
+        )
+    wheels = tuple(output_dir.glob("*.whl"))
+    if len(wheels) != 1:
+        raise RuntimeError(f"Expected one wheel, found {len(wheels)}")
+    return wheels[0]
+
+
+def _read_metadata(wheel_path: Path):
+    """Parse the wheel's unique METADATA payload."""
+    with zipfile.ZipFile(wheel_path) as wheel:
+        metadata_names = [name for name in wheel.namelist() if name.endswith(".dist-info/METADATA")]
+        if len(metadata_names) != 1:
+            raise RuntimeError(f"Expected one METADATA file, found {len(metadata_names)}")
+        return BytesParser().parsebytes(wheel.read(metadata_names[0]))
+
+
+def _enabled_for(requirement: Requirement, extra: str) -> bool:
+    """Return whether a requirement applies to the selected extra."""
+    if requirement.marker is None:
+        return True
+    environment = default_environment()
+    environment["extra"] = extra
+    return requirement.marker.evaluate(environment)
+
+
+def _requirements_named(requirements: list[Requirement], name: str) -> list[Requirement]:
+    """Select requirements by normalized distribution name."""
+    normalized_name = canonicalize_name(name)
+    return [
+        requirement
+        for requirement in requirements
+        if canonicalize_name(requirement.name) == normalized_name
+    ]
+
+
+def _assert_optional_dependency_contract(wheel_path: Path) -> None:
+    """Reject metadata that leaks test or optional providers into core installs."""
+    metadata = _read_metadata(wheel_path)
+    extras = set(metadata.get_all("Provides-Extra", []))
+    if extras != {"dev", "shapeonnx"}:
+        raise AssertionError(f"Unexpected extras: {sorted(extras)}")
+
+    requirements = [Requirement(value) for value in metadata.get_all("Requires-Dist", [])]
+    onnxruntime = _requirements_named(requirements, "onnxruntime")
+    shapeonnx = _requirements_named(requirements, "shapeonnx")
+
+    if not onnxruntime or any(_enabled_for(requirement, "") for requirement in onnxruntime):
+        raise AssertionError("onnxruntime must be test-only, never a core requirement")
+    if not any(_enabled_for(requirement, "dev") for requirement in onnxruntime):
+        raise AssertionError("the dev extra must install onnxruntime")
+
+    if not shapeonnx or any(_enabled_for(requirement, "") for requirement in shapeonnx):
+        raise AssertionError("shapeonnx must be optional, never a core requirement")
+    if not any(_enabled_for(requirement, "shapeonnx") for requirement in shapeonnx):
+        raise AssertionError("the shapeonnx extra must install shapeonnx")
+    if not any(_enabled_for(requirement, "dev") for requirement in shapeonnx):
+        raise AssertionError("the dev extra must exercise shapeonnx integration")
+    if {requirement.url for requirement in shapeonnx} != {_SHAPEONNX_URL}:
+        raise AssertionError("shapeonnx must remain pinned to the reviewed source commit")
+
+
+def main() -> None:
+    """Build the local project and check the resulting publication metadata."""
+    project_root = Path(__file__).resolve().parents[1]
+    with tempfile.TemporaryDirectory(prefix="torchonnx-wheel-") as directory:
+        wheel_path = _build_wheel(project_root, Path(directory))
+        _assert_optional_dependency_contract(wheel_path)
+    print("TorchONNX wheel dependency contract passed")
+
+
+if __name__ == "__main__":
+    main()

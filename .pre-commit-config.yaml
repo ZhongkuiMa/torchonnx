@@ -45,3 +45,10 @@ repos:
         language: system
         pass_filenames: false
         files: ^(src|tests)/.*\.py$
+
+      - id: wheel-metadata
+        name: torchonnx wheel dependency contract
+        entry: python scripts/check_wheel_metadata.py
+        language: system
+        pass_filenames: false
+        files: ^(pyproject\.toml|scripts/check_wheel_metadata\.py)$

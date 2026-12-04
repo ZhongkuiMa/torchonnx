@@ -23,14 +23,17 @@ classifiers = [
 dependencies = [
     "torch==2.3.1",
     "onnx==1.16.0",
-    "onnxruntime==1.22.0",
     "numpy==1.26.4",
-    "shapeonnx @ git+https://github.com/ZhongkuiMa/shapeonnx.git@bac42aaf9d6e784546ebe38ed9e57031dffdbacf",
 ]
 
 [project.optional-dependencies]
+shapeonnx = [
+    "shapeonnx @ git+https://github.com/ZhongkuiMa/shapeonnx.git@bac42aaf9d6e784546ebe38ed9e57031dffdbacf",
+]
 dev = [
     "build==1.3.0",
+    "onnxruntime==1.22.0",
+    "shapeonnx @ git+https://github.com/ZhongkuiMa/shapeonnx.git@bac42aaf9d6e784546ebe38ed9e57031dffdbacf",
     "pytest==9.0.2",
     "pytest-cov==7.1.0",
     "pytest-timeout==2.4.0",
@@ -81,6 +84,7 @@ ignore = [
 "**/test/**" = ["INP001", "D100", "D103", "D101", "D102", "D107", "C901"]  # Test code: allow complex functions
 "**/tests/**" = ["INP001", "D100", "D103", "D101", "D102", "D107", "C901"]  # Test code: allow complex functions
 "tests/baselines/*" = ["E501", "C901", "N812"]  # Generated baseline files
+"scripts/*.py" = ["INP001"]  # Standalone repository checks are not import packages
 
 [tool.ruff.lint.isort]
 known-first-party = ["torchonnx"]
