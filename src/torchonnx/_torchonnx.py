@@ -6,6 +6,7 @@ __all__ = ["ConversionResult", "TorchONNX"]
 import logging
 import tempfile
 import time
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +20,12 @@ from torchonnx._normalize import load_and_preprocess_onnx_model, preprocess_onnx
 from torchonnx._simplify import add_file_header, format_code, optimize_generated_code
 
 _logger = logging.getLogger(__name__)
+
+
+def _publication_path_key(path: Path) -> str:
+    """Return a conservative cross-platform identity key for an output path."""
+    resolved = str(path.resolve(strict=False))
+    return unicodedata.normalize("NFC", resolved).casefold()
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +59,7 @@ def _write_conversion_outputs(
     state_dict_path: Path,
 ) -> None:
     """Publish generated code and state only after both serialize successfully."""
-    if python_path.resolve(strict=False) == state_dict_path.resolve(strict=False):
+    if _publication_path_key(python_path) == _publication_path_key(state_dict_path):
         raise ValueError("Python and state-dict outputs must use different paths")
     for path in (python_path, state_dict_path):
         if path.exists() and not path.is_file():

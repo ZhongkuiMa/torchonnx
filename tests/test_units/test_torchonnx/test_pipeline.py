@@ -212,6 +212,18 @@ class TestPipelineErrorPropagation:
         assert not python_path.exists()
         assert set(tmp_path.iterdir()) == {alias_parent}
 
+    def test_casefolded_paths_cannot_publish_one_file_as_two_artifacts(self, tmp_path):
+        """Case-insensitive filesystems cannot collapse the two public artifacts."""
+        python_path = tmp_path / "model.OUT"
+        state_dict_path = tmp_path / "model.out"
+
+        with pytest.raises(ValueError, match="must use different paths"):
+            _write_conversion_outputs("generated code", {}, python_path, state_dict_path)
+
+        assert not python_path.exists()
+        assert not state_dict_path.exists()
+        assert not tuple(tmp_path.iterdir())
+
 
 class TestConvertAPI:
     """Test the main convert() API end-to-end."""
