@@ -493,18 +493,10 @@ class TestShapeONNXIntegration:
         graph = onnx.helper.make_graph([node], "InvalidModel", [], [Y])
         model = onnx.helper.make_model(graph, opset_imports=[onnx.helper.make_opsetid("", 13)])
 
-        # Should raise an error for invalid model
-        # (May be ValueError from _check_model or ValidationError from ONNX checker)
-        error_raised = False
-        try:
+        with pytest.raises(ValueError, match="Invalid ONNX model") as error:
             _check_model(model)
-        except ValueError:
-            error_raised = True
-        except Exception:  # noqa: BLE001
-            # ONNX checker may raise other exceptions like ValidationError
-            error_raised = True
 
-        assert error_raised, "Expected an error for invalid model"
+        assert isinstance(error.value.__cause__, onnx.checker.ValidationError)
 
     def test_opset_outside_tested_range_warning(self):
         """Test warning when opset is outside recommended range."""

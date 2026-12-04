@@ -129,11 +129,9 @@ class TestAnalyzeErrors:
         with pytest.raises((TypeError, AttributeError, KeyError)):
             build_semantic_ir(incomplete_ir)  # type: ignore[arg-type]
 
-    def test_analyze_unsupported_operator(self, unsupported_op_model):
-        """Verify error for unsupported ONNX operators."""
-        # Unsupported operators should fail early during normalization
-        # This is correct behavior - catching errors as soon as possible
-        with pytest.raises((onnx.checker.ValidationError, RuntimeError, TypeError, OSError)):
+    def test_normalize_rejects_invalid_operator_fixture(self, unsupported_op_model):
+        """Reject the malformed QuantizeLinear fixture at model validation."""
+        with pytest.raises(ValueError, match="Invalid ONNX model"):
             load_and_preprocess_onnx_model(unsupported_op_model)
 
     def test_analyze_asymmetric_padding_error(self, asymmetric_padding_model):

@@ -92,7 +92,7 @@ def _check_model(model: ModelProto) -> None:
     """
     try:
         onnx.checker.check_model(model)
-    except (ValueError, AttributeError, TypeError) as error:
+    except (onnx.checker.ValidationError, ValueError, AttributeError, TypeError) as error:
         raise ValueError(f"Invalid ONNX model: {error}") from error
 
 
