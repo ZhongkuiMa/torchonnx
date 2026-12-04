@@ -556,6 +556,20 @@ class TestShapeONNXIntegration:
 
         assert infer.call_args.kwargs["has_batch_dim"] is False
 
+    def test_shapeonnx_metadata_application_error_propagates(self, identity_model):
+        """Internal metadata bugs are not provider failures eligible for fallback."""
+        model = onnx.load(identity_model)
+
+        with (
+            patch("shapeonnx.infer_onnx_shape", return_value={"Y": [1, 10]}),
+            patch(
+                "torchonnx._normalize.normalize._apply_shapeonnx_inference",
+                side_effect=AttributeError("internal metadata bug"),
+            ),
+            pytest.raises(AttributeError, match="internal metadata bug"),
+        ):
+            _infer_shapes(model, use_shapeonnx=True)
+
     def test_file_preprocessing_derives_batch_policy_from_path(self, identity_model, tmp_path):
         """Use the declared no-batch preset for file-backed conversion."""
         model_path = tmp_path / "test_tiny.onnx"

@@ -59,6 +59,8 @@ def _write_conversion_outputs(
             raise IsADirectoryError(f"Output path is not a file: {path}")
 
     staged_paths: list[Path] = []
+    backup_paths: dict[Path, Path] = {}
+    published_paths: list[Path] = []
     try:
         with tempfile.NamedTemporaryFile(
             mode="w",
@@ -82,13 +84,38 @@ def _write_conversion_outputs(
         staged_paths.append(staged_state_dict_path)
         torch.save(state_dict, staged_state_dict_path)
 
-        staged_state_dict_path.replace(state_dict_path)
-        staged_paths.remove(staged_state_dict_path)
-        staged_python_path.replace(python_path)
-        staged_paths.remove(staged_python_path)
+        for output_path in (state_dict_path, python_path):
+            if not output_path.exists():
+                continue
+            with tempfile.NamedTemporaryFile(
+                dir=output_path.parent,
+                prefix=f".{output_path.name}.backup-",
+                delete=False,
+            ) as backup_file:
+                backup_path = Path(backup_file.name)
+            backup_path.unlink()
+            output_path.replace(backup_path)
+            backup_paths[output_path] = backup_path
+
+        for staged_path, output_path in (
+            (staged_state_dict_path, state_dict_path),
+            (staged_python_path, python_path),
+        ):
+            staged_path.replace(output_path)
+            staged_paths.remove(staged_path)
+            published_paths.append(output_path)
+    except BaseException:
+        for published_path in reversed(published_paths):
+            published_path.unlink(missing_ok=True)
+        for output_path, backup_path in reversed(tuple(backup_paths.items())):
+            backup_path.replace(output_path)
+            del backup_paths[output_path]
+        raise
     finally:
         for staged_path in staged_paths:
             staged_path.unlink(missing_ok=True)
+        for backup_path in backup_paths.values():
+            backup_path.unlink(missing_ok=True)
 
 
 class TorchONNX:

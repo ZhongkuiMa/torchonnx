@@ -193,7 +193,6 @@ def _infer_shapes(
                 has_batch_dim=has_batch_dim,
                 verbose=False,
             )
-            _apply_shapeonnx_inference(model, shapes)
         except (ValueError, RuntimeError, AttributeError, ImportError) as error:
             warnings.warn(
                 f"ShapeONNX inference failed: {error}. Falling back to ONNX inference.",
@@ -208,6 +207,8 @@ def _infer_shapes(
                     UserWarning,
                     stacklevel=2,
                 )
+        else:
+            _apply_shapeonnx_inference(model, shapes)
     else:
         try:
             model = onnx.shape_inference.infer_shapes(model)

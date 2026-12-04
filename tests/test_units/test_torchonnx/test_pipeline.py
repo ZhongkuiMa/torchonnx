@@ -18,6 +18,7 @@ Test Coverage:
 __docformat__ = "restructuredtext"
 
 import importlib.util
+from pathlib import Path
 
 import numpy as np
 import onnx
@@ -156,6 +157,37 @@ class TestPipelineErrorPropagation:
         monkeypatch.setattr("torchonnx._torchonnx.torch.save", fail_save)
 
         with pytest.raises(OSError, match="serialization failed"):
+            _write_conversion_outputs("new code", {}, python_path, state_dict_path)
+
+        assert python_path.exists() is existing_outputs
+        assert state_dict_path.exists() is existing_outputs
+        if existing_outputs:
+            assert python_path.read_text(encoding="utf-8") == "existing code"
+            assert state_dict_path.read_bytes() == b"existing state"
+        assert set(tmp_path.iterdir()) == (
+            {python_path, state_dict_path} if existing_outputs else set()
+        )
+
+    @pytest.mark.parametrize("existing_outputs", [False, True])
+    def test_second_publish_failure_restores_artifact_pair(
+        self, tmp_path, monkeypatch, existing_outputs
+    ):
+        """A failed second replace cannot expose artifacts from two generations."""
+        python_path = tmp_path / "model.py"
+        state_dict_path = tmp_path / "model.pth"
+        if existing_outputs:
+            python_path.write_text("existing code", encoding="utf-8")
+            state_dict_path.write_bytes(b"existing state")
+        real_replace = Path.replace
+
+        def fail_python_publish(source, destination):
+            if source.name.startswith(".model.py.") and source.suffix == ".tmp":
+                raise OSError("second publish failed")
+            return real_replace(source, destination)
+
+        monkeypatch.setattr(Path, "replace", fail_python_publish)
+
+        with pytest.raises(OSError, match="second publish failed"):
             _write_conversion_outputs("new code", {}, python_path, state_dict_path)
 
         assert python_path.exists() is existing_outputs
