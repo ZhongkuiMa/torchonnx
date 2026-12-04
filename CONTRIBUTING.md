@@ -12,8 +12,8 @@ This file covers torchonnx-specific workflow only.
 
 ## Setup
 
-From a POVA fleet checkout, activate the root-managed environment and run
-`../install-editable.sh` from the repository root. Do not replace its generated
+From a POVA fleet checkout, activate the root-managed environment, return to the
+repository root, and run `./install-editable.sh`. Do not replace its generated
 hook with a bare `pre-commit install`.
 
 For a standalone TorchONNX clone:
