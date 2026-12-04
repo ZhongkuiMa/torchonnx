@@ -26,7 +26,7 @@ import onnx
 import pytest
 from google.protobuf.message import DecodeError
 
-from torchonnx._normalize import load_and_preprocess_onnx_model
+from torchonnx._normalize import load_and_preprocess_onnx_model, preprocess_onnx_model
 from torchonnx._normalize.normalize import (
     _apply_shapeonnx_inference,
     _canonicalize_opset_imports,
@@ -35,6 +35,7 @@ from torchonnx._normalize.normalize import (
     _convert_version,
     _infer_shapes,
 )
+from torchonnx._normalize.utils import extract_onnx_opset_version
 
 
 class TestNormalizeBasics:
@@ -140,8 +141,8 @@ class TestOpsetHandling:
         # Should have valid producer name
         assert isinstance(model.producer_name, str)
 
-    def test_empty_identity_graph_skips_native_opset_conversion(self):
-        """A graph with one aliased input/output has no operator schema to convert."""
+    def test_empty_identity_graph_updates_declared_target_opset(self):
+        """A zero-node graph still honors the requested public opset contract."""
         input_info = onnx.helper.make_tensor_value_info("value", onnx.TensorProto.FLOAT, [1, 1])
         output_info = onnx.helper.make_tensor_value_info("value", onnx.TensorProto.FLOAT, [1, 1])
         graph = onnx.helper.make_graph([], "identity", [input_info], [output_info])
@@ -151,8 +152,37 @@ class TestOpsetHandling:
             normalized = _convert_version(model, target_opset=20)
 
         convert.assert_not_called()
-        assert normalized is model
-        assert normalized.opset_import[0].version == 21
+        assert normalized is not model
+        assert normalized.opset_import[0].version == 20
+        assert model.opset_import[0].version == 21
+
+    def test_custom_domain_cannot_mask_default_opset_conversion(self):
+        """Only the empty domain defines the graph's ONNX opset version."""
+        input_info = onnx.helper.make_tensor_value_info("X", onnx.TensorProto.FLOAT, [1])
+        output_info = onnx.helper.make_tensor_value_info("Y", onnx.TensorProto.FLOAT, [1])
+        graph = onnx.helper.make_graph(
+            [onnx.helper.make_node("Relu", ["X"], ["Y"])],
+            "custom_first",
+            [input_info],
+            [output_info],
+        )
+        model = onnx.helper.make_model(
+            graph,
+            opset_imports=[
+                onnx.helper.make_opsetid("ai.onnx", 20),
+                onnx.helper.make_opsetid("", 13),
+            ],
+        )
+        onnx.checker.check_model(model)
+        assert extract_onnx_opset_version(model) == 13
+
+        converted = _convert_version(model, target_opset=20)
+
+        assert [(item.domain, item.version) for item in converted.opset_import] == [
+            ("", 20),
+            ("ai.onnx", 20),
+        ]
+        onnx.checker.check_model(converted)
 
     def test_duplicate_opset_import_is_collapsed_before_conversion(self):
         """Native ONNX conversion must not leave one duplicate at the old version."""
@@ -260,6 +290,31 @@ class TestValidation:
         model = load_and_preprocess_onnx_model(linear_model)
         # Should not raise
         onnx.checker.check_model(model)
+
+    @pytest.mark.parametrize("initializer_is_graph_input", [False, True])
+    def test_sparse_initializers_fail_closed(self, initializer_is_graph_input):
+        """Unsupported sparse constants cannot become unbound runtime variables."""
+        input_info = onnx.helper.make_tensor_value_info("X", onnx.TensorProto.FLOAT, [1])
+        output_info = onnx.helper.make_tensor_value_info("Y", onnx.TensorProto.FLOAT, [1])
+        graph_inputs = [input_info]
+        if initializer_is_graph_input:
+            graph_inputs.append(
+                onnx.helper.make_tensor_value_info("W", onnx.TensorProto.FLOAT, [1])
+            )
+        graph = onnx.helper.make_graph(
+            [onnx.helper.make_node("Add", ["X", "W"], ["Y"])],
+            "sparse_initializer",
+            graph_inputs,
+            [output_info],
+        )
+        values = onnx.helper.make_tensor("W", onnx.TensorProto.FLOAT, [1], [1.0])
+        indices = onnx.helper.make_tensor("W_indices", onnx.TensorProto.INT64, [1], [0])
+        graph.sparse_initializer.extend([onnx.helper.make_sparse_tensor(values, indices, [1])])
+        model = onnx.helper.make_model(graph, opset_imports=[onnx.helper.make_opsetid("", 20)])
+        onnx.checker.check_model(model)
+
+        with pytest.raises(NotImplementedError, match=r"Sparse initializers.*W"):
+            preprocess_onnx_model(model, infer_shapes=False)
 
 
 class TestDynamicShapeHandling:

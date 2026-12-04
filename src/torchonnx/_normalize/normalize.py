@@ -65,7 +65,7 @@ def _canonicalize_opset_imports(model: ModelProto) -> ModelProto:
 def _primary_opset(model: ModelProto) -> int:
     """Return the default ONNX-domain opset version."""
     for opset in model.opset_import:
-        if opset.domain in ("", "ai.onnx"):
+        if opset.domain == onnx.defs.ONNX_DOMAIN:
             return int(opset.version)
     raise ValueError("Model has no primary ONNX opset import")
 
@@ -112,11 +112,16 @@ def _convert_version(
     model = _canonicalize_opset_imports(model)
     current_opset = _primary_opset(model)
 
-    # A zero-node graph is an identity alias and has no versioned operator
-    # semantics. Native ONNX conversion is both unnecessary and unable to
-    # represent a rewrite for this valid degenerate graph.
+    # A zero-node graph has no versioned operator semantics, so update the
+    # declared default-domain contract directly on a copy.
     if not model.graph.node:
-        return model
+        normalized = ModelProto()
+        normalized.CopyFrom(model)
+        for opset in normalized.opset_import:
+            if opset.domain == onnx.defs.ONNX_DOMAIN:
+                opset.version = target_opset
+                return normalized
+        raise ValueError("Model has no primary ONNX opset import")
 
     # Warn if target_opset is outside recommended range
     if warn_on_diff and not (MIN_TESTED_OPSET <= target_opset <= MAX_TESTED_OPSET):
@@ -130,13 +135,36 @@ def _convert_version(
 
     # Convert if different
     if current_opset != target_opset:
+        conversion_model = ModelProto()
+        conversion_model.CopyFrom(model)
+        imports = list(conversion_model.opset_import)
+        default_import = next(item for item in imports if item.domain == onnx.defs.ONNX_DOMAIN)
+        custom_imports = [
+            (item.domain, item.version) for item in imports if item.domain != onnx.defs.ONNX_DOMAIN
+        ]
+        conversion_model.ClearField("opset_import")
+        conversion_model.opset_import.extend(
+            [
+                default_import,
+                *(item for item in imports if item.domain != onnx.defs.ONNX_DOMAIN),
+            ]
+        )
         try:
-            model = version_converter.convert_version(model, target_opset)
+            model = version_converter.convert_version(conversion_model, target_opset)
         except (ValueError, RuntimeError, AttributeError) as error:
             raise ValueError(
                 f"Failed to convert model from opset {current_opset} to {target_opset}: {error}. "
                 f"Use target_opset={current_opset} to keep the original opset."
             ) from error
+        if _primary_opset(model) != target_opset:
+            raise ValueError(f"ONNX conversion did not produce target opset {target_opset}")
+        converted_custom = [
+            (item.domain, item.version)
+            for item in model.opset_import
+            if item.domain != onnx.defs.ONNX_DOMAIN
+        ]
+        if converted_custom != custom_imports:
+            raise ValueError("ONNX conversion changed custom-domain opset imports")
 
     return model
 
@@ -328,6 +356,12 @@ def preprocess_onnx_model(
     normalized = ModelProto()
     normalized.CopyFrom(model)
     normalized = _canonicalize_opset_imports(normalized)
+
+    if normalized.graph.sparse_initializer:
+        names = ", ".join(
+            sparse.values.name or "<unnamed>" for sparse in normalized.graph.sparse_initializer
+        )
+        raise NotImplementedError(f"Sparse initializers are not supported: {names}")
 
     if check_model:
         _check_model(normalized)

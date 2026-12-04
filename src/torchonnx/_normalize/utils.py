@@ -10,6 +10,7 @@ __all__ = [
     "get_onnx_nodes",
 ]
 
+import onnx
 from onnx import ModelProto, NodeProto, TensorProto
 
 
@@ -108,7 +109,7 @@ def extract_onnx_opset_version(model: ModelProto) -> int:
         raise ValueError("Model has no opset_import")
 
     for opset in model.opset_import:
-        if opset.domain == "" or opset.domain == "ai.onnx":
+        if opset.domain == onnx.defs.ONNX_DOMAIN:
             return opset.version  # type: ignore[no-any-return]
 
-    raise ValueError("Model has no primary opset (domain='' or 'ai.onnx')")
+    raise ValueError("Model has no primary opset (domain='')")
