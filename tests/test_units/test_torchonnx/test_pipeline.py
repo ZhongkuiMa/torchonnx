@@ -29,7 +29,7 @@ import torchonnx
 from torchonnx import ConversionResult
 from torchonnx._build import build_model_ir
 from torchonnx._normalize import load_and_preprocess_onnx_model
-from torchonnx._torchonnx import TorchONNX
+from torchonnx._torchonnx import TorchONNX, _write_conversion_outputs
 
 
 def test_public_api_is_exact() -> None:
@@ -138,6 +138,34 @@ class TestPipelineErrorPropagation:
         # Passing None to build_model_ir should raise AttributeError
         with pytest.raises((AttributeError, TypeError)):
             build_model_ir(None)
+
+    @pytest.mark.parametrize("existing_outputs", [False, True])
+    def test_serialization_failure_leaves_no_partial_outputs(
+        self, tmp_path, monkeypatch, existing_outputs
+    ):
+        """Keep the published artifact pair unchanged when serialization fails."""
+        python_path = tmp_path / "model.py"
+        state_dict_path = tmp_path / "model.pth"
+        if existing_outputs:
+            python_path.write_text("existing code", encoding="utf-8")
+            state_dict_path.write_bytes(b"existing state")
+
+        def fail_save(*_args, **_kwargs):
+            raise OSError("serialization failed")
+
+        monkeypatch.setattr("torchonnx._torchonnx.torch.save", fail_save)
+
+        with pytest.raises(OSError, match="serialization failed"):
+            _write_conversion_outputs("new code", {}, python_path, state_dict_path)
+
+        assert python_path.exists() is existing_outputs
+        assert state_dict_path.exists() is existing_outputs
+        if existing_outputs:
+            assert python_path.read_text(encoding="utf-8") == "existing code"
+            assert state_dict_path.read_bytes() == b"existing state"
+        assert set(tmp_path.iterdir()) == (
+            {python_path, state_dict_path} if existing_outputs else set()
+        )
 
 
 class TestConvertAPI:

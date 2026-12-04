@@ -4,6 +4,7 @@ __docformat__ = "restructuredtext"
 __all__ = ["ConversionResult", "TorchONNX"]
 
 import logging
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,6 +43,52 @@ def _enable_verbose() -> None:
         handler.setFormatter(logging.Formatter("%(message)s"))
         pkg_logger.addHandler(handler)
     pkg_logger.setLevel(logging.DEBUG)
+
+
+def _write_conversion_outputs(
+    code: str,
+    state_dict: dict[str, torch.Tensor],
+    python_path: Path,
+    state_dict_path: Path,
+) -> None:
+    """Publish generated code and state only after both serialize successfully."""
+    if python_path == state_dict_path:
+        raise ValueError("Python and state-dict outputs must use different paths")
+    for path in (python_path, state_dict_path):
+        if path.exists() and not path.is_file():
+            raise IsADirectoryError(f"Output path is not a file: {path}")
+
+    staged_paths: list[Path] = []
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=python_path.parent,
+            prefix=f".{python_path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as python_file:
+            python_file.write(code)
+            staged_python_path = Path(python_file.name)
+        staged_paths.append(staged_python_path)
+
+        with tempfile.NamedTemporaryFile(
+            dir=state_dict_path.parent,
+            prefix=f".{state_dict_path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as state_file:
+            staged_state_dict_path = Path(state_file.name)
+        staged_paths.append(staged_state_dict_path)
+        torch.save(state_dict, staged_state_dict_path)
+
+        staged_state_dict_path.replace(state_dict_path)
+        staged_paths.remove(staged_state_dict_path)
+        staged_python_path.replace(python_path)
+        staged_paths.remove(staged_python_path)
+    finally:
+        for staged_path in staged_paths:
+            staged_path.unlink(missing_ok=True)
 
 
 class TorchONNX:
@@ -140,8 +187,7 @@ class TorchONNX:
             Path(target_pth_path) if target_pth_path is not None else onnx_file.with_suffix(".pth")
         )
 
-        python_path.write_text(final_code)
-        torch.save(state_dict, state_dict_path)
+        _write_conversion_outputs(final_code, state_dict, python_path, state_dict_path)
         _logger.info(f"  Simplify + export ({time.perf_counter() - t:.4f}s)")
         _logger.info(f"  Output: {python_path}")
         _logger.info(f"  State dict: {state_dict_path}")
@@ -221,8 +267,7 @@ class TorchONNX:
         final_code = add_file_header(formatted_code, camel_class_name, source_label)
         python_path = Path(target_py_path)
         state_dict_path = Path(target_pth_path)
-        python_path.write_text(final_code)
-        torch.save(state_dict, state_dict_path)
+        _write_conversion_outputs(final_code, state_dict, python_path, state_dict_path)
         _logger.info(f"  Simplify + export ({time.perf_counter() - t:.4f}s)")
         _logger.info(f"  Output: {python_path}")
         _logger.info(f"  State dict: {state_dict_path}")
