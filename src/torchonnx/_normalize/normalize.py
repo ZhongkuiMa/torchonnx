@@ -239,16 +239,37 @@ def _convert_onnx_constants_to_initializers(model: ModelProto) -> ModelProto:
 
         output_name = node.output[0]
 
-        for attr in node.attribute:
-            if attr.name == "value":
-                tensor = attr.t
-                new_tensor = TensorProto()
-                new_tensor.CopyFrom(tensor)
-                new_tensor.name = output_name
+        attrs = {attr.name: attr for attr in node.attribute}
+        if "value" in attrs:
+            new_tensor = TensorProto()
+            new_tensor.CopyFrom(attrs["value"].t)
+            new_tensor.name = output_name
+        elif "value_float" in attrs:
+            new_tensor = onnx.helper.make_tensor(
+                output_name, TensorProto.FLOAT, [], [attrs["value_float"].f]
+            )
+        elif "value_floats" in attrs:
+            values = list(attrs["value_floats"].floats)
+            new_tensor = onnx.helper.make_tensor(
+                output_name, TensorProto.FLOAT, [len(values)], values
+            )
+        elif "value_int" in attrs:
+            new_tensor = onnx.helper.make_tensor(
+                output_name, TensorProto.INT64, [], [attrs["value_int"].i]
+            )
+        elif "value_ints" in attrs:
+            values = list(attrs["value_ints"].ints)
+            new_tensor = onnx.helper.make_tensor(
+                output_name, TensorProto.INT64, [len(values)], values
+            )
+        else:
+            names = ", ".join(sorted(attrs)) or "none"
+            raise NotImplementedError(
+                f"Constant node {node.name or output_name!r} uses unsupported attributes: {names}"
+            )
 
-                new_initializers.append(new_tensor)
-                nodes_to_remove.append(node)
-                break
+        new_initializers.append(new_tensor)
+        nodes_to_remove.append(node)
 
     if not new_initializers:
         return model

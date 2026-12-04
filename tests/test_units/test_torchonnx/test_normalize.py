@@ -30,6 +30,7 @@ from torchonnx._normalize.normalize import (
     _apply_shapeonnx_inference,
     _canonicalize_opset_imports,
     _check_model,
+    _convert_onnx_constants_to_initializers,
     _convert_version,
     _infer_shapes,
 )
@@ -63,6 +64,56 @@ class TestNormalizeBasics:
         model = load_and_preprocess_onnx_model(conv2d_model, target_opset=20, infer_shapes=True)
         assert isinstance(model, onnx.ModelProto)
         assert any(node.op_type == "Conv" for node in model.graph.node)
+
+    @pytest.mark.parametrize(
+        ("attribute", "value", "expected_type", "expected_value"),
+        [
+            pytest.param("value_float", 1.5, onnx.TensorProto.FLOAT, 1.5, id="float_scalar"),
+            pytest.param(
+                "value_floats",
+                [1.5, 2.5],
+                onnx.TensorProto.FLOAT,
+                [1.5, 2.5],
+                id="float_vector",
+            ),
+            pytest.param("value_int", 3, onnx.TensorProto.INT64, 3, id="int_scalar"),
+            pytest.param(
+                "value_ints",
+                [3, 4],
+                onnx.TensorProto.INT64,
+                [3, 4],
+                id="int_vector",
+            ),
+        ],
+    )
+    def test_convert_numeric_constant_variants(
+        self, attribute, value, expected_type, expected_value
+    ):
+        """Convert every numeric Constant spelling into an equivalent initializer."""
+        node = onnx.helper.make_node(
+            "Constant", inputs=[], outputs=["constant"], **{attribute: value}
+        )
+        graph = onnx.helper.make_graph([node], "ConstantModel", [], [])
+        model = onnx.helper.make_model(graph)
+
+        normalized = _convert_onnx_constants_to_initializers(model)
+
+        assert list(normalized.graph.node) == []
+        assert len(normalized.graph.initializer) == 1
+        initializer = normalized.graph.initializer[0]
+        assert initializer.data_type == expected_type
+        assert onnx.numpy_helper.to_array(initializer).tolist() == expected_value
+
+    def test_rejects_unsupported_constant_variant(self):
+        """Reject string constants at normalization instead of failing in a later stage."""
+        node = onnx.helper.make_node(
+            "Constant", inputs=[], outputs=["constant"], value_string=b"unsupported"
+        )
+        graph = onnx.helper.make_graph([node], "ConstantModel", [], [])
+        model = onnx.helper.make_model(graph)
+
+        with pytest.raises(NotImplementedError, match="value_string"):
+            _convert_onnx_constants_to_initializers(model)
 
 
 class TestOpsetHandling:
