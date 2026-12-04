@@ -158,6 +158,7 @@ class TorchONNX:
         vmap_mode: bool = True,
         source_label: str = "from_model",
         infer_shapes: bool = True,
+        has_batch_dim: bool = True,
     ) -> ConversionResult:
         """Convert a pre-loaded ModelProto to PyTorch.
 
@@ -172,6 +173,7 @@ class TorchONNX:
         :param infer_shapes: Run native ONNX shape inference. Set to ``False``
             only for caller-qualified graphs whose existing ``value_info`` is
             authoritative, such as an ORT optimized attack graph.
+        :param has_batch_dim: Whether tensor shapes include a batch dimension.
         """
         _logger.info(f"TorchONNX: converting model ({source_label})")
         t_total = time.perf_counter()
@@ -184,6 +186,7 @@ class TorchONNX:
             infer_shapes=infer_shapes,
             check_model=True,
             use_shapeonnx=self.use_shapeonnx,
+            has_batch_dim=has_batch_dim,
         )
         inference_label = "shape inference" if infer_shapes else "existing shapes"
         _logger.info(f"  Normalize: opset 20, {inference_label} ({time.perf_counter() - t:.4f}s)")

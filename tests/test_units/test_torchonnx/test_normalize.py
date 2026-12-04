@@ -499,3 +499,30 @@ class TestShapeONNXIntegration:
         with pytest.warns(UserWarning, match="ShapeONNX inference failed"):
             result = _infer_shapes(model, use_shapeonnx=True)
         assert isinstance(result, onnx.ModelProto)
+
+    def test_shapeonnx_receives_explicit_batch_policy(self):
+        """Forward the caller's batch policy instead of forcing a batch axis."""
+        X = onnx.helper.make_tensor_value_info("X", onnx.TensorProto.FLOAT, [4])  # noqa: N806
+        Y = onnx.helper.make_tensor_value_info("Y", onnx.TensorProto.FLOAT, [4])  # noqa: N806
+        node = onnx.helper.make_node("Identity", inputs=["X"], outputs=["Y"])
+        graph = onnx.helper.make_graph([node], "NoBatchModel", [X], [Y])
+        model = onnx.helper.make_model(graph, opset_imports=[onnx.helper.make_opsetid("", 13)])
+
+        with patch("shapeonnx.infer_onnx_shape", return_value={}) as infer:
+            _infer_shapes(model, use_shapeonnx=True, has_batch_dim=False)
+
+        assert infer.call_args.kwargs["has_batch_dim"] is False
+
+    def test_file_preprocessing_derives_batch_policy_from_path(self, identity_model, tmp_path):
+        """Use the declared no-batch preset for file-backed conversion."""
+        model_path = tmp_path / "test_tiny.onnx"
+        onnx.save(onnx.load(identity_model), model_path)
+
+        with patch("shapeonnx.infer_onnx_shape", return_value={}) as infer:
+            load_and_preprocess_onnx_model(
+                str(model_path),
+                infer_shapes=True,
+                use_shapeonnx=True,
+            )
+
+        assert infer.call_args.kwargs["has_batch_dim"] is False

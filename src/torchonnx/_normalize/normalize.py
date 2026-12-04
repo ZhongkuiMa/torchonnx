@@ -9,6 +9,8 @@ from typing import Any
 import onnx
 from onnx import ModelProto, TensorProto, version_converter
 
+from torchonnx._presets import has_batch_dim as _model_has_batch_dim
+
 # Recommended opset range based on shapeonnx compatibility testing
 RECOMMENDED_OPSET = 20
 MIN_TESTED_OPSET = 17  # Lowest working version for maximum compatibility
@@ -163,11 +165,14 @@ def _apply_shapeonnx_inference(model: ModelProto, shapes: dict) -> None:
                 dim.dim_value = dim_value
 
 
-def _infer_shapes(model: ModelProto, use_shapeonnx: bool = False) -> ModelProto:
+def _infer_shapes(
+    model: ModelProto, use_shapeonnx: bool = False, has_batch_dim: bool = True
+) -> ModelProto:
     """Run shape inference with error handling.
 
     :param model: Input ONNX model.
     :param use_shapeonnx: Use shapeonnx library instead of ONNX's built-in inference.
+    :param has_batch_dim: Whether model tensor shapes include a batch dimension.
 
     :return: Model with inferred shapes (if successful)
     """
@@ -185,7 +190,7 @@ def _infer_shapes(model: ModelProto, use_shapeonnx: bool = False) -> ModelProto:
                 output_nodes=output_nodes,
                 nodes=nodes,
                 initializers=initializers,
-                has_batch_dim=True,
+                has_batch_dim=has_batch_dim,
                 verbose=False,
             )
             _apply_shapeonnx_inference(model, shapes)
@@ -275,6 +280,7 @@ def preprocess_onnx_model(
     clear_docstrings: bool = True,
     eliminate_constants: bool = True,
     use_shapeonnx: bool = False,
+    has_batch_dim: bool = True,
 ) -> ModelProto:
     """Normalize an in-memory ONNX model for IR construction.
 
@@ -293,6 +299,7 @@ def preprocess_onnx_model(
     :param clear_docstrings: Whether to clear node docstrings.
     :param eliminate_constants: Whether to convert Constant nodes to initializers.
     :param use_shapeonnx: Use shapeonnx library for shape inference instead of ONNX.
+    :param has_batch_dim: Whether model tensor shapes include a batch dimension.
 
     :return: Preprocessed model
     """
@@ -307,7 +314,11 @@ def preprocess_onnx_model(
         normalized = _convert_version(normalized, target_opset=target_opset)
 
     if infer_shapes:
-        normalized = _infer_shapes(normalized, use_shapeonnx=use_shapeonnx)
+        normalized = _infer_shapes(
+            normalized,
+            use_shapeonnx=use_shapeonnx,
+            has_batch_dim=has_batch_dim,
+        )
 
     if eliminate_constants:
         normalized = _convert_onnx_constants_to_initializers(normalized)
@@ -326,6 +337,7 @@ def load_and_preprocess_onnx_model(
     clear_docstrings: bool = True,
     eliminate_constants: bool = True,
     use_shapeonnx: bool = False,
+    has_batch_dim: bool | None = None,
 ) -> ModelProto:
     """Load an ONNX file and normalize it for IR construction.
 
@@ -336,6 +348,8 @@ def load_and_preprocess_onnx_model(
     :param clear_docstrings: Whether to clear node docstrings.
     :param eliminate_constants: Whether to convert Constant nodes to initializers.
     :param use_shapeonnx: Use shapeonnx library for shape inference instead of ONNX.
+    :param has_batch_dim: Whether tensor shapes include a batch dimension. If omitted,
+        infer the policy from the model path.
     :return: Preprocessed model.
     """
     return preprocess_onnx_model(
@@ -346,4 +360,5 @@ def load_and_preprocess_onnx_model(
         clear_docstrings=clear_docstrings,
         eliminate_constants=eliminate_constants,
         use_shapeonnx=use_shapeonnx,
+        has_batch_dim=(_model_has_batch_dim(onnx_path) if has_batch_dim is None else has_batch_dim),
     )
