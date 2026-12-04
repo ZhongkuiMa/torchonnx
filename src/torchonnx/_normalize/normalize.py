@@ -140,29 +140,27 @@ def _convert_version(
 
 
 def _apply_shapeonnx_inference(model: ModelProto, shapes: dict) -> None:
-    value_info_map: dict[str, Any] = {}
-    for vi in model.graph.value_info:
-        value_info_map[vi.name] = vi
+    value_info_map: dict[str, Any] = {
+        vi.name: vi
+        for values in (model.graph.input, model.graph.output, model.graph.value_info)
+        for vi in values
+    }
 
     for node in model.graph.node:
         for output in node.output:
             if output not in shapes:
                 continue
             vi = value_info_map.get(output)
+            if vi is None:
+                # ShapeONNX provides geometry but not element types. Creating a
+                # ValueInfoProto here would publish invalid, guessed metadata.
+                continue
             shape_val = shapes[output]
             shape_list = [shape_val] if isinstance(shape_val, int) else shape_val
-            if vi is not None:
-                vi.type.tensor_type.shape.ClearField("dim")
-                for dim_value in shape_list:
-                    dim = vi.type.tensor_type.shape.dim.add()
-                    dim.dim_value = dim_value
-            else:
-                vi = model.graph.value_info.add()
-                vi.name = output
-                for dim_value in shape_list:
-                    dim = vi.type.tensor_type.shape.dim.add()
-                    dim.dim_value = dim_value
-                value_info_map[output] = vi
+            vi.type.tensor_type.shape.ClearField("dim")
+            for dim_value in shape_list:
+                dim = vi.type.tensor_type.shape.dim.add()
+                dim.dim_value = dim_value
 
 
 def _infer_shapes(model: ModelProto, use_shapeonnx: bool = False) -> ModelProto:

@@ -387,23 +387,35 @@ class TestShapeONNXIntegration:
         assert model.graph.value_info[0].name == "Y"
         assert len(model.graph.value_info[0].type.tensor_type.shape.dim) == 2
 
-    def test_apply_shapeonnx_inference_creates_new_value_info(self):
-        """Test that _apply_shapeonnx_inference creates missing value_info."""
+    def test_apply_shapeonnx_inference_updates_graph_output_without_duplicate(self):
+        """Update authoritative output metadata without adding an untyped duplicate."""
         # Create a simple model without value_info
         X = onnx.helper.make_tensor_value_info("X", onnx.TensorProto.FLOAT, [1, 10])  # noqa: N806
-        Y = onnx.helper.make_tensor_value_info("Y", onnx.TensorProto.FLOAT, [1, 5])  # noqa: N806
+        Y = onnx.helper.make_tensor_value_info("Y", onnx.TensorProto.FLOAT, [None, 5])  # noqa: N806
 
         node = onnx.helper.make_node("Identity", inputs=["X"], outputs=["Y"])
         graph = onnx.helper.make_graph([node], "TestModel", [X], [Y])
         model = onnx.helper.make_model(graph, opset_imports=[onnx.helper.make_opsetid("", 13)])
 
-        # Apply shape inference with new shapes
-        shapes = {"intermediate": [1, 5]}
-        _apply_shapeonnx_inference(model, shapes)
+        _apply_shapeonnx_inference(model, {"Y": [1, 5]})
 
-        # Check that value_info was created
-        # (May or may not be added depending on whether 'intermediate' is in graph)
-        assert isinstance(model, onnx.ModelProto)
+        output = model.graph.output[0]
+        assert output.type.tensor_type.elem_type == onnx.TensorProto.FLOAT
+        assert [dim.dim_value for dim in output.type.tensor_type.shape.dim] == [1, 5]
+        assert list(model.graph.value_info) == []
+
+    def test_apply_shapeonnx_inference_skips_output_without_type_metadata(self):
+        """Do not publish a shape when no authoritative element type exists."""
+        X = onnx.helper.make_tensor_value_info("X", onnx.TensorProto.FLOAT, [1, 10])  # noqa: N806
+        Y = onnx.helper.make_tensor_value_info("Y", onnx.TensorProto.FLOAT, [1, 5])  # noqa: N806
+        hidden = onnx.helper.make_node("Relu", inputs=["X"], outputs=["hidden"])
+        output = onnx.helper.make_node("Identity", inputs=["hidden"], outputs=["Y"])
+        graph = onnx.helper.make_graph([hidden, output], "TestModel", [X], [Y])
+        model = onnx.helper.make_model(graph, opset_imports=[onnx.helper.make_opsetid("", 13)])
+
+        _apply_shapeonnx_inference(model, {"hidden": [1, 10]})
+
+        assert list(model.graph.value_info) == []
 
     def test_check_model_validates_onnx_structure(self):
         """Test that _check_model validates ONNX model structure."""
