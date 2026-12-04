@@ -30,7 +30,11 @@ import torchonnx
 from torchonnx import ConversionResult
 from torchonnx._build import build_model_ir
 from torchonnx._normalize import load_and_preprocess_onnx_model
-from torchonnx._torchonnx import TorchONNX, _write_conversion_outputs
+from torchonnx._torchonnx import (
+    TorchONNX,
+    _lock_path_for_output,
+    _write_conversion_outputs,
+)
 
 
 def test_public_api_is_exact() -> None:
@@ -223,6 +227,31 @@ class TestPipelineErrorPropagation:
         assert not python_path.exists()
         assert not state_dict_path.exists()
         assert not tuple(tmp_path.iterdir())
+
+    def test_existing_cross_process_lock_fails_before_staging(self, tmp_path):
+        """A competing writer cannot create a mixed-generation artifact pair."""
+        python_path = tmp_path / "model.py"
+        state_dict_path = tmp_path / "model.pth"
+        python_path.write_text("existing code", encoding="utf-8")
+        state_dict_path.write_bytes(b"existing state")
+        lock_path = _lock_path_for_output(python_path)
+        lock_path.touch(exist_ok=False)
+
+        with pytest.raises(RuntimeError, match="locked by another conversion"):
+            _write_conversion_outputs("new code", {}, python_path, state_dict_path)
+
+        assert python_path.read_text(encoding="utf-8") == "existing code"
+        assert state_dict_path.read_bytes() == b"existing state"
+        assert set(tmp_path.iterdir()) == {python_path, state_dict_path, lock_path}
+
+    def test_output_locks_are_removed_after_success(self, tmp_path):
+        """Successful publication leaves only the two requested artifacts."""
+        python_path = tmp_path / "model.py"
+        state_dict_path = tmp_path / "model.pth"
+
+        _write_conversion_outputs("generated code", {}, python_path, state_dict_path)
+
+        assert set(tmp_path.iterdir()) == {python_path, state_dict_path}
 
 
 class TestConvertAPI:

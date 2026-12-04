@@ -4,10 +4,14 @@ __docformat__ = "restructuredtext"
 __all__ = ["ConversionResult", "TorchONNX"]
 
 import logging
+import os
 import tempfile
 import time
 import unicodedata
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 
 import onnx
@@ -26,6 +30,34 @@ def _publication_path_key(path: Path) -> str:
     """Return a conservative cross-platform identity key for an output path."""
     resolved = str(path.resolve(strict=False))
     return unicodedata.normalize("NFC", resolved).casefold()
+
+
+def _lock_path_for_output(path: Path) -> Path:
+    """Return a canonical sidecar lock shared by aliases of one target."""
+    resolved = path.resolve(strict=False)
+    digest = sha256(_publication_path_key(path).encode()).hexdigest()[:20]
+    return resolved.parent / f".torchonnx-{digest}.lock"
+
+
+@contextmanager
+def _acquire_output_locks(paths: tuple[Path, ...]) -> Iterator[None]:
+    """Acquire fail-fast cross-process locks in deterministic path order."""
+    lock_paths = sorted({_lock_path_for_output(path) for path in paths}, key=str)
+    acquired: list[Path] = []
+    try:
+        for lock_path in lock_paths:
+            try:
+                descriptor = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except FileExistsError as exc:
+                raise RuntimeError(
+                    f"Output artifact is locked by another conversion: {lock_path}"
+                ) from exc
+            os.close(descriptor)
+            acquired.append(lock_path)
+        yield
+    finally:
+        for lock_path in reversed(acquired):
+            lock_path.unlink(missing_ok=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,64 +97,65 @@ def _write_conversion_outputs(
         if path.exists() and not path.is_file():
             raise IsADirectoryError(f"Output path is not a file: {path}")
 
-    staged_paths: list[Path] = []
-    backup_paths: dict[Path, Path] = {}
-    published_paths: list[Path] = []
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=python_path.parent,
-            prefix=f".{python_path.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as python_file:
-            python_file.write(code)
-            staged_python_path = Path(python_file.name)
-        staged_paths.append(staged_python_path)
-
-        with tempfile.NamedTemporaryFile(
-            dir=state_dict_path.parent,
-            prefix=f".{state_dict_path.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as state_file:
-            staged_state_dict_path = Path(state_file.name)
-        staged_paths.append(staged_state_dict_path)
-        torch.save(state_dict, staged_state_dict_path)
-
-        for output_path in (state_dict_path, python_path):
-            if not output_path.exists():
-                continue
+    with _acquire_output_locks((python_path, state_dict_path)):
+        staged_paths: list[Path] = []
+        backup_paths: dict[Path, Path] = {}
+        published_paths: list[Path] = []
+        try:
             with tempfile.NamedTemporaryFile(
-                dir=output_path.parent,
-                prefix=f".{output_path.name}.backup-",
+                mode="w",
+                encoding="utf-8",
+                dir=python_path.parent,
+                prefix=f".{python_path.name}.",
+                suffix=".tmp",
                 delete=False,
-            ) as backup_file:
-                backup_path = Path(backup_file.name)
-            backup_path.unlink()
-            output_path.replace(backup_path)
-            backup_paths[output_path] = backup_path
+            ) as python_file:
+                python_file.write(code)
+                staged_python_path = Path(python_file.name)
+            staged_paths.append(staged_python_path)
 
-        for staged_path, output_path in (
-            (staged_state_dict_path, state_dict_path),
-            (staged_python_path, python_path),
-        ):
-            staged_path.replace(output_path)
-            staged_paths.remove(staged_path)
-            published_paths.append(output_path)
-    except BaseException:
-        for published_path in reversed(published_paths):
-            published_path.unlink(missing_ok=True)
-        for output_path, backup_path in reversed(tuple(backup_paths.items())):
-            backup_path.replace(output_path)
-            del backup_paths[output_path]
-        raise
-    finally:
-        for staged_path in staged_paths:
-            staged_path.unlink(missing_ok=True)
-        for backup_path in backup_paths.values():
-            backup_path.unlink(missing_ok=True)
+            with tempfile.NamedTemporaryFile(
+                dir=state_dict_path.parent,
+                prefix=f".{state_dict_path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as state_file:
+                staged_state_dict_path = Path(state_file.name)
+            staged_paths.append(staged_state_dict_path)
+            torch.save(state_dict, staged_state_dict_path)
+
+            for output_path in (state_dict_path, python_path):
+                if not output_path.exists():
+                    continue
+                with tempfile.NamedTemporaryFile(
+                    dir=output_path.parent,
+                    prefix=f".{output_path.name}.backup-",
+                    delete=False,
+                ) as backup_file:
+                    backup_path = Path(backup_file.name)
+                backup_path.unlink()
+                output_path.replace(backup_path)
+                backup_paths[output_path] = backup_path
+
+            for staged_path, output_path in (
+                (staged_state_dict_path, state_dict_path),
+                (staged_python_path, python_path),
+            ):
+                staged_path.replace(output_path)
+                staged_paths.remove(staged_path)
+                published_paths.append(output_path)
+        except BaseException:
+            for published_path in reversed(published_paths):
+                published_path.unlink(missing_ok=True)
+            for output_path, backup_path in reversed(tuple(backup_paths.items())):
+                backup_path.replace(output_path)
+                del backup_paths[output_path]
+            raise
+        finally:
+            for staged_path in staged_paths:
+                staged_path.unlink(missing_ok=True)
+            for backup_path in backup_paths.values():
+                backup_path.unlink(missing_ok=True)
 
 
 class TorchONNX:

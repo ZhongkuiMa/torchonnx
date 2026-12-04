@@ -15,8 +15,9 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 _SHAPEONNX_URL = (
-    "git+https://github.com/ZhongkuiMa/shapeonnx.git@bac42aaf9d6e784546ebe38ed9e57031dffdbacf"
+    "git+https://github.com/ZhongkuiMa/shapeonnx.git@121855ae4cb818a960a8bd79f9abf9ffb119af41"
 )
+_ONNXRUNTIME_SPECIFIER = "==1.22.0"
 
 
 def _build_wheel(project_root: Path, output_dir: Path) -> Path:
@@ -95,6 +96,8 @@ def _assert_optional_dependency_contract(wheel_path: Path) -> None:
         raise AssertionError("onnxruntime must be test-only, never a core requirement")
     if not any(_enabled_for(requirement, "dev") for requirement in onnxruntime):
         raise AssertionError("the dev extra must install onnxruntime")
+    if {str(requirement.specifier) for requirement in onnxruntime} != {_ONNXRUNTIME_SPECIFIER}:
+        raise AssertionError("onnxruntime must remain exactly pinned in publication metadata")
 
     if not shapeonnx or any(_enabled_for(requirement, "") for requirement in shapeonnx):
         raise AssertionError("shapeonnx must be optional, never a core requirement")
