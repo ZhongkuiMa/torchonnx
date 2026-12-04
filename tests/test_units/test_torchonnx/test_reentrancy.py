@@ -12,7 +12,7 @@ __docformat__ = "restructuredtext"
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from torchonnx.generate._context import (
+from torchonnx._generate._context import (
     ForwardGenContext,
     get_forward_gen_context,
     set_forward_gen_context,

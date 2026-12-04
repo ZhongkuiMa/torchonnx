@@ -17,14 +17,14 @@ import onnx
 import pytest
 import torch
 
-from torchonnx.analyze.types import ConstantInfo
-from torchonnx.build import build_model_ir
-from torchonnx.generate._handlers._operations import (
+from torchonnx._analyze.types import ConstantInfo
+from torchonnx._build import build_model_ir
+from torchonnx._generate._handlers._operations import (
     _encode_slice_input,
     _generate_literal_slice,
     _try_narrow_slice,
 )
-from torchonnx.normalize import load_and_preprocess_onnx_model
+from torchonnx._normalize import load_and_preprocess_onnx_model
 
 
 class TestSliceOperations:

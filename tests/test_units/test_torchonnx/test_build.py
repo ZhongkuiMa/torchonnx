@@ -16,8 +16,8 @@ Test Coverage:
 
 __docformat__ = "restructuredtext"
 
-from torchonnx.build import build_model_ir
-from torchonnx.normalize import load_and_preprocess_onnx_model
+from torchonnx._build import build_model_ir
+from torchonnx._normalize import load_and_preprocess_onnx_model
 
 
 class TestBuildBasics:

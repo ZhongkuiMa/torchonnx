@@ -19,7 +19,7 @@ import pytest
 import torch
 
 from tests.test_units.test_torchonnx.fixtures.synthetic_models import SyntheticONNXModels
-from torchonnx.generate._forward_gen import ForwardGenContext, set_forward_gen_context
+from torchonnx._generate._forward_gen import ForwardGenContext, set_forward_gen_context
 
 
 @pytest.fixture(autouse=True)

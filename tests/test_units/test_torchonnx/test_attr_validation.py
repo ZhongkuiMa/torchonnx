@@ -19,7 +19,7 @@ import pytest
 from onnx import TensorProto
 from onnx import helper as onnx_helper
 
-from torchonnx.analyze.attr_extractor import extract_onnx_attrs
+from torchonnx._analyze.attr_extractor import extract_onnx_attrs
 
 
 class TestUnsupportedAttributeTypes:

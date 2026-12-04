@@ -9,9 +9,9 @@ __docformat__ = "restructuredtext"
 import onnx
 import onnx.helper as onnx_helper
 
-from torchonnx.build import build_model_ir
-from torchonnx.normalize import load_and_preprocess_onnx_model
-from torchonnx.simplify import format_code
+from torchonnx._build import build_model_ir
+from torchonnx._normalize import load_and_preprocess_onnx_model
+from torchonnx._simplify import format_code
 
 
 class TestSynthesisONNXModels:

@@ -1,22 +1,37 @@
 """High-level ONNX-to-PyTorch conversion pipeline."""
 
 __docformat__ = "restructuredtext"
-__all__ = ["TorchONNX"]
+__all__ = ["ConversionResult", "TorchONNX"]
 
 import logging
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import onnx
 import torch
 
-from torchonnx.analyze import build_semantic_ir
-from torchonnx.build import build_model_ir
-from torchonnx.generate import generate_pytorch_module, to_camel_case
-from torchonnx.normalize import load_and_preprocess_onnx_model, preprocess_onnx_model
-from torchonnx.simplify import add_file_header, format_code, optimize_generated_code
+from torchonnx._analyze import build_semantic_ir
+from torchonnx._build import build_model_ir
+from torchonnx._generate import generate_pytorch_module, to_camel_case
+from torchonnx._normalize import load_and_preprocess_onnx_model, preprocess_onnx_model
+from torchonnx._simplify import add_file_header, format_code, optimize_generated_code
 
 _logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class ConversionResult:
+    """Describe the generated artifacts from one conversion.
+
+    :param class_name: Generated PyTorch module class name.
+    :param python_path: Generated Python module path.
+    :param state_dict_path: Generated state-dict path.
+    """
+
+    class_name: str
+    python_path: Path
+    state_dict_path: Path
 
 
 def _enable_verbose() -> None:
@@ -52,7 +67,7 @@ class TorchONNX:
         target_py_path: str | None = None,
         target_pth_path: str | None = None,
         vmap_mode: bool = True,
-    ) -> None:
+    ) -> ConversionResult:
         """Convert ONNX model to PyTorch module.
 
         :param onnx_path: Path to input ONNX model.
@@ -117,17 +132,21 @@ class TorchONNX:
         final_code = add_file_header(formatted_code, camel_class_name, onnx_path)
 
         # Save outputs
-        if target_py_path is None:
-            target_py_path = onnx_path.replace(".onnx", ".py")
-        if target_pth_path is None:
-            target_pth_path = onnx_path.replace(".onnx", ".pth")
+        onnx_file = Path(onnx_path)
+        python_path = (
+            Path(target_py_path) if target_py_path is not None else onnx_file.with_suffix(".py")
+        )
+        state_dict_path = (
+            Path(target_pth_path) if target_pth_path is not None else onnx_file.with_suffix(".pth")
+        )
 
-        Path(target_py_path).write_text(final_code)
-        torch.save(state_dict, target_pth_path)
+        python_path.write_text(final_code)
+        torch.save(state_dict, state_dict_path)
         _logger.info(f"  Simplify + export ({time.perf_counter() - t:.4f}s)")
-        _logger.info(f"  Output: {target_py_path}")
-        _logger.info(f"  State dict: {target_pth_path}")
+        _logger.info(f"  Output: {python_path}")
+        _logger.info(f"  State dict: {state_dict_path}")
         _logger.info(f"  Total: {time.perf_counter() - t_total:.4f}s")
+        return ConversionResult(camel_class_name, python_path, state_dict_path)
 
     def convert_model(
         self,
@@ -139,7 +158,7 @@ class TorchONNX:
         vmap_mode: bool = True,
         source_label: str = "from_model",
         infer_shapes: bool = True,
-    ) -> None:
+    ) -> ConversionResult:
         """Convert a pre-loaded ModelProto to PyTorch.
 
         :param model: Pre-loaded ONNX model. The same canonical normalization
@@ -197,12 +216,15 @@ class TorchONNX:
         optimized_code, state_dict = optimize_generated_code(code, state_dict, enable=True)
         formatted_code = format_code(optimized_code)
         final_code = add_file_header(formatted_code, camel_class_name, source_label)
-        Path(target_py_path).write_text(final_code)
-        torch.save(state_dict, target_pth_path)
+        python_path = Path(target_py_path)
+        state_dict_path = Path(target_pth_path)
+        python_path.write_text(final_code)
+        torch.save(state_dict, state_dict_path)
         _logger.info(f"  Simplify + export ({time.perf_counter() - t:.4f}s)")
-        _logger.info(f"  Output: {target_py_path}")
-        _logger.info(f"  State dict: {target_pth_path}")
+        _logger.info(f"  Output: {python_path}")
+        _logger.info(f"  State dict: {state_dict_path}")
         _logger.info(f"  Total: {time.perf_counter() - t_total:.4f}s")
+        return ConversionResult(camel_class_name, python_path, state_dict_path)
 
     @staticmethod
     def preprocess(

@@ -1,4 +1,4 @@
-"""Unit tests for ``torchonnx.presets.has_batch_dim``.
+"""Unit tests for ``torchonnx._presets.has_batch_dim``.
 
 The function used to substring-match the benchmark names against the
 full path string, which silently flipped its answer for any user
@@ -12,7 +12,7 @@ __docformat__ = "restructuredtext"
 import pytest
 
 from torchonnx import has_batch_dim as public_has_batch_dim
-from torchonnx.presets import BENCHMARKS_WITHOUT_BATCH_DIM, has_batch_dim
+from torchonnx._presets import BENCHMARKS_WITHOUT_BATCH_DIM, has_batch_dim
 
 
 def test_public_facade_exports_batch_dimension_helper():

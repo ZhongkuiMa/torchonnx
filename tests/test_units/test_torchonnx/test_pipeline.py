@@ -25,9 +25,25 @@ import onnxruntime as ort
 import pytest
 import torch
 
+import torchonnx
+from torchonnx import ConversionResult
+from torchonnx._build import build_model_ir
+from torchonnx._normalize import load_and_preprocess_onnx_model
 from torchonnx._torchonnx import TorchONNX
-from torchonnx.build import build_model_ir
-from torchonnx.normalize import load_and_preprocess_onnx_model
+
+
+def test_public_api_is_exact() -> None:
+    """Keep the supported root facade explicit and deterministic."""
+    assert torchonnx.__all__ == [
+        "BENCHMARKS_WITHOUT_BATCH_DIM",
+        "ConversionResult",
+        "ONNXModelInterface",
+        "ONNXTensorInterface",
+        "TorchONNX",
+        "__version__",
+        "has_batch_dim",
+        "inspect_model_interface",
+    ]
 
 
 class TestTorchONNXInitialization:
@@ -133,7 +149,7 @@ class TestConvertAPI:
         output_py = tmp_path / "linear_converted.py"
         output_pth = tmp_path / "linear_converted.pth"
 
-        converter.convert(
+        result = converter.convert(
             linear_model,
             target_py_path=str(output_py),
             target_pth_path=str(output_pth),
@@ -141,6 +157,7 @@ class TestConvertAPI:
 
         assert output_py.exists()
         assert output_pth.exists()
+        assert result == ConversionResult("Linear", output_py, output_pth)
         assert output_py.stat().st_size > 0
         assert output_pth.stat().st_size > 0
 
@@ -163,7 +180,7 @@ class TestConvertAPI:
         output_py = tmp_path / "attribute_pad.py"
         output_pth = tmp_path / "attribute_pad.pth"
 
-        TorchONNX().convert_model(
+        result = TorchONNX().convert_model(
             model,
             target_py_path=str(output_py),
             target_pth_path=str(output_pth),
@@ -181,6 +198,7 @@ class TestConvertAPI:
         torch.testing.assert_close(actual, torch.tensor([[0.0, 1.0, 2.0, 0.0]]))
         assert model.opset_import[0].version == 10
         assert len(model.graph.node[0].input) == 1
+        assert result == ConversionResult("AttributePad", output_py, output_pth)
 
     def test_convert_model_can_use_existing_shape_metadata(
         self, linear_model, tmp_path, monkeypatch

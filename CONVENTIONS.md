@@ -33,7 +33,7 @@ Every `.py` file begins with a module docstring.
 | File type | Style | Example |
 |-----------|-------|---------|
 | Entry point (`_torchonnx.py`) | One line describing the converter | `"""ONNX-to-PyTorch converter using a 5-stage pipeline."""` |
-| Stage modules (`normalize/`, `build/`, `analyze/`) | One line | `"""Normalize ONNX model for conversion."""` |
+| Stage modules (`_normalize/`, `_build/`, `_analyze/`) | One line | `"""Normalize ONNX model for conversion."""` |
 | Handler module (`_handlers/_layers.py`) | One line | `"""Layer handler implementations for code generation."""` |
 | Template module (`_templates.py`) | One line | `"""Code generation templates for PyTorch modules."""` |
 | `__init__.py` | Summary of subpackage with listed exports | `"""Semantic analysis of ONNX model tensors."""` |
@@ -134,13 +134,13 @@ def convert(self, onnx_path: str, output_dir: str | None = None) -> str:
 |---|------|-----------|
 | 6.1 | **100-char line length** (enforced by ruff) | ☐ |
 | 6.2 | **Double quotes** for strings and docstrings | ☐ |
-| 6.3 | **Absolute imports only** — `from torchonnx.normalize import normalize_model` | ☐ |
+| 6.3 | **Absolute imports only** — `from torchonnx._normalize import normalize_model` | ☐ |
 | 6.4 | `__docformat__ = "restructuredtext"` after module docstring, before imports | ☐ |
 | 6.5 | `__all__` in every source module, alphabetically sorted | ☐ |
 | 6.6 | **Import order**: stdlib → third-party (`torch`, `onnx`) → first-party (`torchonnx.*`). Groups separated by blank lines. | ☐ |
-| 6.7 | **Lazy imports inside methods**: `from torchonnx.normalize import ...` inside `convert()` body — permitted to avoid circular imports between pipeline stages | ☐ |
+| 6.7 | **Lazy imports inside methods**: `from torchonnx._normalize import ...` inside `convert()` body — permitted to avoid circular imports between pipeline stages | ☐ |
 | 6.8 | `import torch` at module level; `from onnx import ModelProto, NodeProto` for type annotations | ☐ |
-| 6.9 | **McCabe complexity ≤ 10** (enforced by ruff C90) | ☐ |
+| 6.9 | **McCabe complexity ≤ 20** (enforced by ruff C90) | ☐ |
 | 6.10 | **Only import what you use** — clean up unused imports (enforced by ruff F401) | ☐ |
 | 6.11 | **No string annotations** when type is already imported | ☐ |
 
@@ -163,7 +163,7 @@ def convert(self, onnx_path: str, output_dir: str | None = None) -> str:
 
 | # | Rule | Pass/Fail |
 |---|------|-----------|
-| 8.1 | Templates in `generate/_templates.py` use `str.format()` with `{placeholder}` syntax | ☐ |
+| 8.1 | Templates in `_generate/_templates.py` use `str.format()` with `{placeholder}` syntax | ☐ |
 | 8.2 | `_forward_gen.py` generates the `forward()` method body | ☐ |
 | 8.3 | `_init_gen.py` generates the `__init__()` method with layer definitions | ☐ |
 | 8.4 | `_state_dict_gen.py` builds `dict[str, Tensor]` mapping parameter names to initial values (in-memory state dict, not code generation) | ☐ |
@@ -177,7 +177,7 @@ def convert(self, onnx_path: str, output_dir: str | None = None) -> str:
 
 | # | Rule | Pass/Fail |
 |---|------|-----------|
-| 9.1 | `generate/_handlers/_registry.py` maps PyTorch layer type names to handler functions via `HANDLERS: dict[str, Handler]` | ☐ |
+| 9.1 | `_generate/_handlers/_registry.py` maps PyTorch layer type names to handler functions via `HANDLERS: dict[str, Handler]` | ☐ |
 | 9.2 | Handlers are split by `OperatorClass`: `_layers.py` (LAYER → nn.Module), `_operations.py` (OPERATION → functional), `_operators.py` (OPERATOR → math) | ☐ |
 | 9.3 | Handler type: `Handler = Callable[[SemanticLayerIR, dict[str, str]], str]` — takes layer IR and `layer_name_mapping`, returns code string | ☐ |
 | 9.4 | New ONNX ops are added by: create `_handle_<op>` in appropriate category file → call `register_handler(name, handler)` in the corresponding `register_*_handlers()` | ☐ |
@@ -190,10 +190,10 @@ def convert(self, onnx_path: str, output_dir: str | None = None) -> str:
 
 | # | Rule | Pass/Fail |
 |---|------|-----------|
-| 10.1 | `analyze/types.py` defines the typed IR: `VariableInfo` (inputs), `ParameterInfo` (weights/biases), `ConstantInfo` (constants), `ArgumentInfo` (op args), `OperatorClass` (LAYER/OPERATION/OPERATOR), `SemanticLayerIR`, `SemanticModelIR` | ☐ |
-| 10.2 | `analyze/attr_extractor.py` extracts ONNX attributes into typed Python dicts via `extract_onnx_attrs()` | ☐ |
-| 10.3 | `analyze/tensor_classifier.py` classifies tensors by role: `classify_inputs()` → `VariableInfo`, `classify_outputs()` → output specs | ☐ |
-| 10.4 | `analyze/type_mapping/_layers.py` and `_operations.py` map ONNX op types to PyTorch equivalents with arg extraction dispatch dicts | ☐ |
+| 10.1 | `_analyze/types.py` defines the typed IR: `VariableInfo` (inputs), `ParameterInfo` (weights/biases), `ConstantInfo` (constants), `ArgumentInfo` (op args), `OperatorClass` (LAYER/OPERATION/OPERATOR), `SemanticLayerIR`, `SemanticModelIR` | ☐ |
+| 10.2 | `_analyze/attr_extractor.py` extracts ONNX attributes into typed Python dicts via `extract_onnx_attrs()` | ☐ |
+| 10.3 | `_analyze/tensor_classifier.py` classifies tensors by role: `classify_inputs()` → `VariableInfo`, `classify_outputs()` → output specs | ☐ |
+| 10.4 | `_analyze/type_mapping/_layers.py` and `_operations.py` map ONNX op types to PyTorch equivalents with arg extraction dispatch dicts | ☐ |
 | 10.5 | All IR types use `@dataclass(frozen=True)` without `slots=True` | ☐ |
 | 10.6 | Code name convention: `VariableInfo.code_name` = `xN`, `ParameterInfo.code_name` = `pN`, `ConstantInfo.code_name` = `cN` | ☐ |
 
@@ -203,12 +203,12 @@ def convert(self, onnx_path: str, output_dir: str | None = None) -> str:
 
 | # | Rule | Pass/Fail |
 |---|------|-----------|
-| 11.1 | `simplify/_optimizer.py` applies post-generation code optimizations via `optimize_generated_code()` | ☐ |
-| 11.2 | `simplify/_rules.py` defines `LAYER_DEFAULTS`, `FUNCTION_DEFAULTS`, `POSITIONAL_ONLY_ARGS` — rule tables for removing redundant default arguments and converting to positional form | ☐ |
-| 11.3 | `simplify/_formatter.py` applies consistent formatting via `format_code()` — normalizes blank lines, wraps to 88 chars (Black default for generated code, distinct from 100-char source limit) | ☐ |
-| 11.4 | `simplify/_line_optimizer.py` optimizes individual lines via `optimize_line()` → `_optimize_layer_instantiation()` + `_optimize_function_call()` | ☐ |
+| 11.1 | `_simplify/_optimizer.py` applies post-generation code optimizations via `optimize_generated_code()` | ☐ |
+| 11.2 | `_simplify/_rules.py` defines `LAYER_DEFAULTS`, `FUNCTION_DEFAULTS`, `POSITIONAL_ONLY_ARGS` — rule tables for removing redundant default arguments and converting to positional form | ☐ |
+| 11.3 | `_simplify/_formatter.py` applies consistent formatting via `format_code()` — normalizes blank lines, wraps to 88 chars (Black default for generated code, distinct from 100-char source limit) | ☐ |
+| 11.4 | `_simplify/_line_optimizer.py` optimizes individual lines via `optimize_line()` → `_optimize_layer_instantiation()` + `_optimize_function_call()` | ☐ |
 | 11.5 | Simplification rules are idempotent — running simplify twice produces the same output | ☐ |
-| 11.6 | `simplify/_decorations.py` adds file headers (copyright, metadata, `__all__`) via `add_file_header()` | ☐ |
+| 11.6 | `_simplify/_decorations.py` adds file headers (copyright, metadata, `__all__`) via `add_file_header()` | ☐ |
 
 ---
 
@@ -216,7 +216,7 @@ def convert(self, onnx_path: str, output_dir: str | None = None) -> str:
 
 | # | Rule | Pass/Fail |
 |---|------|-----------|
-| 12.1 | `presets.py` defines benchmark model lists and utility functions | ☐ |
+| 12.1 | `_presets.py` defines benchmark model lists and utility functions | ☐ |
 | 12.2 | Module-level tuples for model name constants — `BENCHMARKS_WITHOUT_BATCH_DIM` | ☐ |
 | 12.3 | `has_batch_dim(onnx_path)` matches no-batch path components and filenames | ☐ |
 
@@ -254,12 +254,12 @@ tests/
 
 ## 14. Enum Conventions
 
-torchonnx uses `StrEnum` for operator classification (`OperatorClass` in `analyze/types.py`).
+torchonnx uses `StrEnum` for operator classification (`OperatorClass` in `_analyze/types.py`).
 
 | # | Rule | Pass/Fail |
 |---|------|-----------|
 | 14.1 | **StrEnum for user-facing values**: Use `StrEnum` when values are exposed as strings. Use `IntEnum` with `@unique` for internal numeric enums | ☐ |
-| 14.2 | **Placement**: Domain-specific enums in the owning subpackage (e.g., `analyze/types.py` for `OperatorClass`) | ☐ |
+| 14.2 | **Placement**: Domain-specific enums in the owning subpackage (e.g., `_analyze/types.py` for `OperatorClass`) | ☐ |
 | 14.3 | **Class naming**: PascalCase with categorical suffix — `Mode`, `Type`, `Status`, `Strategy`. Never suffix with `Enum` | ☐ |
 | 14.4 | **Member naming**: `UPPER_SNAKE_CASE`, 1-3 words. StrEnum values are lowercase member names: `LAYER = "layer"` | ☐ |
 | 14.5 | **`@unique` decorator**: Required on IntEnum, optional on StrEnum (values are inherently unique) | ☐ |
@@ -296,11 +296,11 @@ torchonnx uses `StrEnum` for operator classification (`OperatorClass` in `analyz
 
 | # | Rule | Pass/Fail |
 |---|------|-----------|
-| 17.1 | **Forward-gen context**: `_forward_gen_context` lives in `generate/_context.py` (re-exported through `_forward_gen.py` for back-compat) with `set_forward_gen_context()` / `get_forward_gen_context()` for sharing state between `code_generator.py` and handlers | [x] |
+| 17.1 | **Forward-gen context**: `_forward_gen_context` lives in `_generate/_context.py` (re-exported through `_forward_gen.py` for back-compat) with `set_forward_gen_context()` / `get_forward_gen_context()` for sharing state between `code_generator.py` and handlers | [x] |
 | 17.2 | **Helper lifecycle**: IR analyzed via `_get_helper_needs_from_ir()` to determine needed helpers; only needed helpers are generated via `_generate_helpers_from_context()` | [x] |
 | 17.3 | **Fail-fast in generation**: `_generate_forward_body()` re-raises any handler exception as a `RuntimeError` so callers learn about unsupported ops at compile time instead of getting a module that ast-parses but crashes on the first forward pass | [x] |
-| 17.4 | **`OperatorClass` enum**: `LAYER` (nn.Module), `OPERATION` (torch.nn.functional), `OPERATOR` (torch operators). Classification by `_classify_operator_class()` in `analyze/builder.py` | ☐ |
-| 17.5 | **Stage subpackages may import from earlier stages**: `build/` imports from `normalize/` for utility functions; `analyze/` imports from `build/` for IR types. This is an accepted cross-stage coupling for shared data structures | ☐ |
+| 17.4 | **`OperatorClass` enum**: `LAYER` (nn.Module), `OPERATION` (torch.nn.functional), `OPERATOR` (torch operators). Classification by `_classify_operator_class()` in `_analyze/builder.py` | ☐ |
+| 17.5 | **Stage subpackages may import from earlier stages**: `_build/` imports from `_normalize/` for utility functions; `_analyze/` imports from `_build/` for IR types. This is an accepted cross-stage coupling for shared data structures | ☐ |
 
 ---
 
@@ -309,9 +309,9 @@ torchonnx uses `StrEnum` for operator classification (`OperatorClass` in `analyz
 | # | Rule | Pass/Fail |
 |---|------|-----------|
 | 18.1 | **`__init__.py` facade pattern**: import from subpackages, re-export public classes via `__all__` | ☐ |
-| 18.2 | **Root modules** (`_torchonnx.py`, `presets.py`) import from all stage subpackages | ☐ |
+| 18.2 | **Root modules** (`_torchonnx.py`, `_presets.py`) import from all stage subpackages | ☐ |
 | 18.3 | **shapeonnx and slimonnx are optional dependencies** — guarded or used only in specific stages (normalize) | ☐ |
-| 18.4 | **Stage subpackages may import from earlier stages** for shared data structures (e.g., `build/` imports from `normalize/`, `analyze/` imports from `build/`). This is accepted for IR type sharing; avoid importing stage entry points | ☐ |
+| 18.4 | **Stage subpackages may import from earlier stages** for shared data structures (e.g., `_build/` imports from `_normalize/`, `_analyze/` imports from `_build/`). This is accepted for IR type sharing; avoid importing stage entry points | ☐ |
 
 ---
 

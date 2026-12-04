@@ -25,7 +25,8 @@ pip install -e ".[dev]"
 from torchonnx import TorchONNX
 
 converter = TorchONNX(verbose=True)
-converter.convert("model.onnx", target_py_path="model.py", target_pth_path="model.pth")
+result = converter.convert("model.onnx", target_py_path="model.py", target_pth_path="model.pth")
+print(result.class_name, result.python_path, result.state_dict_path)
 ```
 
 Load and run the generated model:
@@ -78,7 +79,9 @@ has_batch = has_batch_dim("models/acasxu/model.onnx")
 | Symbol | Description |
 |--------|-------------|
 | `TorchONNX(verbose=False, use_shapeonnx=False)` | Create converter instance |
-| `.convert(onnx_path, benchmark_name, target_py_path, target_pth_path, vmap_mode=True)` | Compile ONNX to PyTorch (`.py` + `.pth`) |
+| `ConversionResult` | Immutable generated class name and artifact paths |
+| `.convert(onnx_path, benchmark_name, target_py_path, target_pth_path, vmap_mode=True)` | Compile ONNX to PyTorch and return `ConversionResult` |
+| `.convert_model(model, ..., target_py_path, target_pth_path)` | Compile an in-memory model and return `ConversionResult` |
 | `.preprocess(onnx_path, target_opset, infer_shapes, clear_docstrings)` | Load, validate, and normalize ONNX model (static method) |
 | `BENCHMARKS_WITHOUT_BATCH_DIM` | Set of benchmark names without a batch dimension |
 | `has_batch_dim(onnx_path)` | Return whether the model path includes a batch dimension |
@@ -89,11 +92,11 @@ TorchONNX is a 5-stage compiler:
 
 | Stage | Directory | Purpose |
 |-------|-----------|---------|
-| 1. Normalize | `normalize/` | Load, validate, convert opset, infer shapes |
-| 2. Build | `build/` | Extract structural IR (`ModelIR`, `NodeIR`) from ONNX graph |
-| 3. Analyze | `analyze/` | Classify tensors, map ONNX ops to PyTorch types |
-| 4. Generate | `generate/` | Emit `__init__`, `forward()`, state dict, imports |
-| 5. Simplify | `simplify/` | Remove unused buffers, default args, format code |
+| 1. Normalize | `_normalize/` | Load, validate, convert opset, infer shapes |
+| 2. Build | `_build/` | Extract structural IR (`ModelIR`, `NodeIR`) from ONNX graph |
+| 3. Analyze | `_analyze/` | Classify tensors, map ONNX ops to PyTorch types |
+| 4. Generate | `_generate/` | Emit `__init__`, `forward()`, state dict, imports |
+| 5. Simplify | `_simplify/` | Remove unused buffers, default args, format code |
 
 ## Supported Operations
 
@@ -120,12 +123,12 @@ Runtime or replaced with search-specific semantics.
 torchonnx/
 ├── src/torchonnx/
 │   ├── _torchonnx.py     # TorchONNX class (main API)
-│   ├── presets.py        # Benchmark-specific settings
-│   ├── normalize/        # Stage 1: ONNX normalization
-│   ├── build/            # Stage 2: Structural IR
-│   ├── analyze/          # Stage 3: Semantic IR + type mapping
-│   ├── generate/         # Stage 4: Code generation + handlers
-│   └── simplify/         # Stage 5: Code optimization
+│   ├── _presets.py        # Benchmark-specific settings
+│   ├── _normalize/        # Stage 1: ONNX normalization
+│   ├── _build/            # Stage 2: Structural IR
+│   ├── _analyze/          # Stage 3: Semantic IR + type mapping
+│   ├── _generate/         # Stage 4: Code generation + handlers
+│   └── _simplify/         # Stage 5: Code optimization
 └── tests/
     ├── test_units/       # Unit tests
     └── test_benchmarks/  # VNNCOMP 2024 benchmark validation

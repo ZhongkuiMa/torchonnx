@@ -10,7 +10,7 @@ __docformat__ = "restructuredtext"
 import pytest
 import torch
 
-from torchonnx.analyze import (
+from torchonnx._analyze import (
     ArgumentInfo,
     ConstantInfo,
     OperatorClass,
@@ -19,8 +19,8 @@ from torchonnx.analyze import (
     SemanticModelIR,
     VariableInfo,
 )
-from torchonnx.generate._forward_gen import ForwardGenContext, set_forward_gen_context
-from torchonnx.generate._handlers._operations import (
+from torchonnx._generate._forward_gen import ForwardGenContext, set_forward_gen_context
+from torchonnx._generate._handlers._operations import (
     _compute_inferred_dim,
     _convert_expand_semantics,
     _format_args_with_inputs,
@@ -51,7 +51,7 @@ from torchonnx.generate._handlers._operations import (
     _handle_unsqueeze,
     _try_narrow_slice,
 )
-from torchonnx.generate._handlers._operators import (
+from torchonnx._generate._handlers._operators import (
     _handle_add,
     _handle_div,
     _handle_equal,
@@ -61,7 +61,7 @@ from torchonnx.generate._handlers._operators import (
     _handle_pow,
     _handle_sub,
 )
-from torchonnx.generate.code_generator import (
+from torchonnx._generate.code_generator import (
     _are_from_same_source,
     _check_expand_needs_helper,
     _check_slice_needs_helper,

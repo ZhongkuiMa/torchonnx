@@ -10,7 +10,7 @@ __docformat__ = "restructuredtext"
 
 import pytest
 
-from torchonnx.simplify._rules import (
+from torchonnx._simplify._rules import (
     FUNCTION_DEFAULTS,
     LAYER_DEFAULTS,
     POSITIONAL_ONLY_ARGS,

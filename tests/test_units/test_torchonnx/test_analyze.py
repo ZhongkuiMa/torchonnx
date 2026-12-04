@@ -6,10 +6,10 @@ import onnx
 import pytest
 import torch
 
-from torchonnx.analyze.attr_extractor import _check_pads_symmetric
-from torchonnx.analyze.builder import build_semantic_ir
-from torchonnx.analyze.tensor_classifier import classify_inputs
-from torchonnx.analyze.type_mapping import (
+from torchonnx._analyze.attr_extractor import _check_pads_symmetric
+from torchonnx._analyze.builder import build_semantic_ir
+from torchonnx._analyze.tensor_classifier import classify_inputs
+from torchonnx._analyze.type_mapping import (
     convert_to_pytorch_type,
     extract_layer_args,
     extract_operation_args,
@@ -17,7 +17,7 @@ from torchonnx.analyze.type_mapping import (
     is_operation,
     is_operator,
 )
-from torchonnx.analyze.type_mapping._layers import (
+from torchonnx._analyze.type_mapping._layers import (
     _extract_dropout_args,
     _extract_elu_args,
     _extract_gelu_args,
@@ -26,14 +26,14 @@ from torchonnx.analyze.type_mapping._layers import (
     _extract_upsample_args,
     _simplify_tuple,
 )
-from torchonnx.analyze.types import (
+from torchonnx._analyze.types import (
     AbsentInputInfo,
     ConstantInfo,
     ParameterInfo,
     VariableInfo,
 )
-from torchonnx.build import build_model_ir
-from torchonnx.normalize import load_and_preprocess_onnx_model
+from torchonnx._build import build_model_ir
+from torchonnx._normalize import load_and_preprocess_onnx_model
 
 
 class TestBuildSemanticIR:

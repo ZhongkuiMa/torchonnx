@@ -19,7 +19,7 @@ import pytest
 from onnx import TensorProto
 from onnx import helper as onnx_helper
 
-from torchonnx.analyze.type_mapping._operations import (
+from torchonnx._analyze.type_mapping._operations import (
     _extract_conv_args,
     _extract_conv_transpose_args,
     _process_conv_padding,

@@ -3,10 +3,9 @@
 __docformat__ = "restructuredtext"
 
 import pytest
+import torch
 
-torch = pytest.importorskip("torch")
-
-from torchonnx.generate._runtime_helpers import _standard  # noqa: E402
+from torchonnx._generate._runtime_helpers import _standard
 
 
 def test_quantize_linear_preserves_rounding_saturation_and_dtype() -> None:

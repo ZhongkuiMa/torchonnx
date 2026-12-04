@@ -23,15 +23,15 @@ import keyword
 import pytest
 import torch
 
-from torchonnx.analyze import build_semantic_ir
-from torchonnx.build import build_model_ir
-from torchonnx.generate import generate_pytorch_module
-from torchonnx.generate._utils import (
+from torchonnx._analyze import build_semantic_ir
+from torchonnx._build import build_model_ir
+from torchonnx._generate import generate_pytorch_module
+from torchonnx._generate._utils import (
     format_argument,
     sanitize_identifier,
     to_camel_case,
 )
-from torchonnx.normalize import load_and_preprocess_onnx_model
+from torchonnx._normalize import load_and_preprocess_onnx_model
 
 
 class TestGeneratePyTorchModule:

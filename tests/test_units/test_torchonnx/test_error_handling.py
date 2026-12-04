@@ -30,11 +30,11 @@ import pytest
 import torch
 from google.protobuf.message import DecodeError
 
-from torchonnx.analyze import build_semantic_ir
-from torchonnx.build import build_model_ir
-from torchonnx.generate import generate_pytorch_module
-from torchonnx.normalize import load_and_preprocess_onnx_model
-from torchonnx.simplify import format_code, optimize_generated_code
+from torchonnx._analyze import build_semantic_ir
+from torchonnx._build import build_model_ir
+from torchonnx._generate import generate_pytorch_module
+from torchonnx._normalize import load_and_preprocess_onnx_model
+from torchonnx._simplify import format_code, optimize_generated_code
 
 
 class TestNormalizeErrors:

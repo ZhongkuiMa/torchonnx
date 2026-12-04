@@ -18,7 +18,7 @@ __docformat__ = "restructuredtext"
 
 import torch
 
-from torchonnx.simplify import add_file_header, format_code, optimize_generated_code
+from torchonnx._simplify import add_file_header, format_code, optimize_generated_code
 
 
 class TestFormatCode:

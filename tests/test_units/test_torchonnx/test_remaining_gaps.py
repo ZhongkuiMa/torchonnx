@@ -14,7 +14,7 @@ __docformat__ = "restructuredtext"
 
 import pytest
 
-from torchonnx.simplify._formatter import format_code
+from torchonnx._simplify._formatter import format_code
 
 
 class TestCodeFormatter:

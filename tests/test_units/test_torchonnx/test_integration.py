@@ -30,10 +30,10 @@ import pytest
 import torch
 
 from torchonnx import TorchONNX
-from torchonnx.analyze import build_semantic_ir
-from torchonnx.build import build_model_ir
-from torchonnx.generate import generate_pytorch_module
-from torchonnx.normalize import load_and_preprocess_onnx_model
+from torchonnx._analyze import build_semantic_ir
+from torchonnx._build import build_model_ir
+from torchonnx._generate import generate_pytorch_module
+from torchonnx._normalize import load_and_preprocess_onnx_model
 
 
 def _assert_converted_model_matches_onnxruntime(

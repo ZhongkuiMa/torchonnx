@@ -16,7 +16,7 @@ __docformat__ = "restructuredtext"
 
 import pytest
 
-from torchonnx.simplify._line_optimizer import (
+from torchonnx._simplify._line_optimizer import (
     _convert_to_positional,
     _optimize_function_call,
     _optimize_layer_instantiation,

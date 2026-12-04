@@ -25,8 +25,8 @@ import onnx
 import pytest
 from google.protobuf.message import DecodeError
 
-from torchonnx.normalize import load_and_preprocess_onnx_model
-from torchonnx.normalize.normalize import (
+from torchonnx._normalize import load_and_preprocess_onnx_model
+from torchonnx._normalize.normalize import (
     _apply_shapeonnx_inference,
     _canonicalize_opset_imports,
     _check_model,
@@ -95,7 +95,7 @@ class TestOpsetHandling:
         graph = onnx.helper.make_graph([], "identity", [input_info], [output_info])
         model = onnx.helper.make_model(graph, opset_imports=[onnx.helper.make_opsetid("", 21)])
 
-        with patch("torchonnx.normalize.normalize.version_converter.convert_version") as convert:
+        with patch("torchonnx._normalize.normalize.version_converter.convert_version") as convert:
             normalized = _convert_version(model, target_opset=20)
 
         convert.assert_not_called()

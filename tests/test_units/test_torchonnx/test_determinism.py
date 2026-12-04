@@ -14,7 +14,7 @@ to stay deterministic.
 
 __docformat__ = "restructuredtext"
 
-from torchonnx.simplify import add_file_header
+from torchonnx._simplify import add_file_header
 
 
 class TestAddFileHeaderDeterminism:
