@@ -81,7 +81,7 @@ has_batch = has_batch_dim("models/acasxu/model.onnx")
 | `TorchONNX(verbose=False, use_shapeonnx=False)` | Create converter instance |
 | `ConversionResult` | Immutable generated class name and artifact paths |
 | `.convert(onnx_path, benchmark_name, target_py_path, target_pth_path, vmap_mode=True)` | Compile ONNX to PyTorch and return `ConversionResult` |
-| `.convert_model(model, ..., target_py_path, target_pth_path)` | Compile an in-memory model and return `ConversionResult` |
+| `.convert_model(model, ..., target_py_path, target_pth_path, has_batch_dim=True)` | Compile an in-memory model with an explicit batch policy and return `ConversionResult` |
 | `.preprocess(onnx_path, target_opset, infer_shapes, clear_docstrings)` | Load, validate, and normalize ONNX model (static method) |
 | `BENCHMARKS_WITHOUT_BATCH_DIM` | Set of benchmark names without a batch dimension |
 | `has_batch_dim(onnx_path)` | Return whether the model path includes a batch dimension |

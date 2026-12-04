@@ -156,6 +156,9 @@ def convert(self, onnx_path: str, output_dir: str | None = None) -> str:
 | 7.4 | `TorchONNX.convert()` orchestrates all stages. The simplify stage has three entry points called sequentially: `optimize_generated_code()`, `format_code()`, `add_file_header()` | ☐ |
 | 7.5 | New stages are added by: create subpackage → add to pipeline in `_torchonnx.py` → update this section | ☐ |
 | 7.6 | Stage entry functions accept the previous stage's output and return the next stage's input | ☐ |
+| 7.7 | ShapeONNX receives an explicit batch policy: file-backed models derive it from the path preset, while in-memory callers provide it directly | ☐ |
+| 7.8 | Shape inference updates only tensor metadata with an authoritative element type; it never creates untyped `ValueInfoProto` entries | ☐ |
+| 7.9 | Generated Python and state-dict outputs are fully serialized to temporary files before either final artifact is published | ☐ |
 
 ---
 
