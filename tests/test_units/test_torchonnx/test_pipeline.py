@@ -199,6 +199,19 @@ class TestPipelineErrorPropagation:
             {python_path, state_dict_path} if existing_outputs else set()
         )
 
+    def test_alias_paths_cannot_publish_one_file_as_two_artifacts(self, tmp_path):
+        """Lexically distinct aliases of one path fail before serialization."""
+        python_path = tmp_path / "model.out"
+        alias_parent = tmp_path / "sub"
+        alias_parent.mkdir()
+        state_dict_path = alias_parent / ".." / "model.out"
+
+        with pytest.raises(ValueError, match="must use different paths"):
+            _write_conversion_outputs("generated code", {}, python_path, state_dict_path)
+
+        assert not python_path.exists()
+        assert set(tmp_path.iterdir()) == {alias_parent}
+
 
 class TestConvertAPI:
     """Test the main convert() API end-to-end."""

@@ -52,7 +52,7 @@ def _write_conversion_outputs(
     state_dict_path: Path,
 ) -> None:
     """Publish generated code and state only after both serialize successfully."""
-    if python_path == state_dict_path:
+    if python_path.resolve(strict=False) == state_dict_path.resolve(strict=False):
         raise ValueError("Python and state-dict outputs must use different paths")
     for path in (python_path, state_dict_path):
         if path.exists() and not path.is_file():
