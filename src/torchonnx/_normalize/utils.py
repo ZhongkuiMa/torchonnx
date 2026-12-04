@@ -66,14 +66,15 @@ def get_onnx_model_shapes(
         """Extract shape from tensor type, handling symbolic dimensions consistently."""
         dims = []
         for d in tensor_type.shape.dim:
-            if d.dim_value > 0:  # static dimension
+            dimension_kind = d.WhichOneof("value")
+            if dimension_kind == "dim_value":  # static dimension, including zero
                 dims.append(d.dim_value)
-            elif d.dim_param:  # dynamic/symbolic dimension (e.g., 'batch_size')
+            elif dimension_kind == "dim_param":  # dynamic/symbolic dimension
                 if set_batch:
                     dims.append(1)
                 else:
-                    dims.append(d.dim_param)  # e.g. "batch"
-            else:  # unknown dimension (dim_value=0, no dim_param)
+                    dims.append(d.dim_param)
+            else:  # truly unknown dimension (neither dim_value nor dim_param)
                 if set_batch:
                     dims.append(1)
                 else:

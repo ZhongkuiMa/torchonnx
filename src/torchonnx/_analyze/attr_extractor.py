@@ -272,8 +272,9 @@ def _get_attrs_maxpool(node: NodeProto, initializers: dict[str, TensorProto]) ->
     _infer_kernel_defaults(attrs, attrs["kernel_shape"])
     _check_pads_symmetric(attrs["pads"])
 
-    if len(node.output) > 1:
-        raise ValueError(f"MaxPool with {len(node.output)} outputs is not supported")
+    named_outputs = [output for output in node.output if output]
+    if len(named_outputs) > 1:
+        raise ValueError(f"MaxPool with {len(named_outputs)} named outputs is not supported")
     return attrs
 
 

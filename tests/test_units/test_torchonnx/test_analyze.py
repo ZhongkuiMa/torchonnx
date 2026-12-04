@@ -8,7 +8,7 @@ import torch
 
 from torchonnx._analyze.attr_extractor import _check_pads_symmetric
 from torchonnx._analyze.builder import build_semantic_ir
-from torchonnx._analyze.tensor_classifier import classify_inputs
+from torchonnx._analyze.tensor_classifier import classify_inputs, classify_outputs
 from torchonnx._analyze.type_mapping import (
     convert_to_pytorch_type,
     extract_layer_args,
@@ -73,6 +73,30 @@ class TestBuildSemanticIR:
         assert inputs[1] == AbsentInputInfo(position=1)
         assert isinstance(inputs[2], ConstantInfo)
         assert inputs[2].onnx_name == "max"
+
+    def test_semantic_ir_ignores_trailing_absent_maxpool_output(self):
+        """An omitted indices output is not a runtime variable."""
+        data = onnx.helper.make_tensor_value_info("data", onnx.TensorProto.FLOAT, [1, 1, 4, 4])
+        output = onnx.helper.make_tensor_value_info("output", onnx.TensorProto.FLOAT, [1, 1, 3, 3])
+        node = onnx.helper.make_node("MaxPool", ["data"], ["output", ""], kernel_shape=[2, 2])
+        graph = onnx.helper.make_graph([node], "maxpool_without_indices", [data], [output])
+        model = onnx.helper.make_model(graph, opset_imports=[onnx.helper.make_opsetid("", 20)])
+        onnx.checker.check_model(model)
+
+        semantic_ir = build_semantic_ir(build_model_ir(model))
+
+        assert [item.onnx_name for item in semantic_ir.layers[0].outputs] == ["output"]
+        assert "" not in semantic_ir.shapes
+        assert all(variable.onnx_name for variable in semantic_ir.variables)
+
+    def test_non_trailing_absent_output_fails_closed(self):
+        """Unsupported positional output gaps cannot be silently compacted."""
+        with pytest.raises(NotImplementedError, match="Non-trailing absent"):
+            classify_outputs(
+                ["", "mask"],
+                shapes={"mask": (2, 3)},
+                code_name_counters={"var": 0},
+            )
 
     def test_build_semantic_ir_from_conv_model(self, conv2d_model):
         """Build semantic IR from conv2d model."""

@@ -345,7 +345,11 @@ def classify_outputs(
     """
     results = []
 
-    for onnx_name in output_names:
+    for position, onnx_name in enumerate(output_names):
+        if not onnx_name:
+            if any(output_names[position + 1 :]):
+                raise NotImplementedError("Non-trailing absent ONNX output slots are not supported")
+            continue
         # Check if variable already exists (shouldn't for outputs, but keep consistent)
         if variable_mapping is not None and onnx_name in variable_mapping:
             code_name = variable_mapping[onnx_name]

@@ -35,7 +35,7 @@ from torchonnx._normalize.normalize import (
     _convert_version,
     _infer_shapes,
 )
-from torchonnx._normalize.utils import extract_onnx_opset_version
+from torchonnx._normalize.utils import extract_onnx_opset_version, get_onnx_model_shapes
 
 
 class TestNormalizeBasics:
@@ -319,6 +319,24 @@ class TestValidation:
 
 class TestDynamicShapeHandling:
     """Test handling of dynamic shapes in ONNX models."""
+
+    def test_shape_extraction_distinguishes_zero_symbolic_unknown_and_scalar(self):
+        """Static zero extents remain distinct from missing dimension metadata."""
+        zero = onnx.helper.make_tensor_value_info("zero", onnx.TensorProto.FLOAT, [0, 3])
+        symbolic = onnx.helper.make_tensor_value_info(
+            "symbolic", onnx.TensorProto.FLOAT, ["batch", 3]
+        )
+        unknown = onnx.helper.make_tensor_value_info("unknown", onnx.TensorProto.FLOAT, [None, 3])
+        scalar = onnx.helper.make_tensor_value_info("scalar", onnx.TensorProto.FLOAT, [])
+        graph = onnx.helper.make_graph([], "shape_kinds", [zero, symbolic, unknown, scalar], [])
+        model = onnx.helper.make_model(graph, opset_imports=[onnx.helper.make_opsetid("", 20)])
+
+        shapes = get_onnx_model_shapes(model, set_batch_to_one=False)
+
+        assert shapes["zero"] == (0, 3)
+        assert shapes["symbolic"] == ("batch", 3)
+        assert shapes["unknown"] is None
+        assert shapes["scalar"] == ()
 
     def test_normalize_with_dynamic_batch_dimension(self):
         """Test normalization with dynamic batch dimension (None, C, H, W)."""
