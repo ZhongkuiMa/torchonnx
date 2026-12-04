@@ -353,16 +353,15 @@ class TorchONNX:
         Preprocessing steps:
         1. Load model from file
         2. Validate with ONNX checker
-        3. Convert to target opset version (default: 21 for shapeonnx compatibility)
+        3. Convert to the requested target opset (if provided)
         4. Run shape inference (if enabled)
-        5. Clear node docstrings (if enabled)
-        6. Mark as processed by SlimONNX (if enabled)
+        5. Convert supported Constant nodes to initializers
+        6. Clear node docstrings (if enabled)
 
         Recommended opset: 17-21 (tested with shapeonnx)
-        Default: 21 (for shapeonnx compatibility)
 
         :param onnx_path: Path to ONNX model.
-        :param target_opset: Target opset version (None = keep original, default = 21).
+        :param target_opset: Target opset version. ``None`` keeps the original version.
         :param infer_shapes: Run ONNX shape inference (default: True).
         :param clear_docstrings: Clear node docstrings (default: True).
 
