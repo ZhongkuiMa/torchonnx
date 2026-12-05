@@ -49,7 +49,6 @@ from torchonnx._generate._handlers._operations import (
     _handle_squeeze,
     _handle_transpose,
     _handle_unsqueeze,
-    _try_narrow_slice,
 )
 from torchonnx._generate._handlers._operators import (
     _handle_add,
@@ -177,7 +176,7 @@ class TestSliceHandlerDirect:
         assert ":10" in code or "0:10" in code
 
     def test_slice_int64max_handling(self):
-        """Test slice with INT64_MAX end value is omitted."""
+        """An INT64_MAX end slices through the last element."""
         int64_max = 9223372036854775807
         layer = SemanticLayerIR(
             name="slice_0",
@@ -195,10 +194,8 @@ class TestSliceHandlerDirect:
 
         code = _handle_slice(layer, {})
 
-        # INT64_MAX should convert to -1 which is omitted in slicing
-        assert "y = x[" in code
-        # Should have either [0:] or [0:-1] or similar (INT64_MAX -> -1 -> omit)
-        assert ":" in code
+        # INT64_MAX means "to the end"; it must not become -1 (drop the last item).
+        assert code == "y = x[:]"
 
     def test_slice_multi_axis_generates_subscript(self):
         """Test slice with multiple axes generates multi-dimensional subscript."""
@@ -394,68 +391,6 @@ class TestSliceHelperFunctions:
         assert "y = x[" in result
         # Should handle multiple slices
         assert ("," in result) or (":" in result and "2" in result)
-
-    def test_try_narrow_slice_single_axis(self):
-        """Test _try_narrow_slice generates torch.narrow for single axis."""
-        starts = make_constant("starts", [2])
-        ends = make_constant("ends", [8])
-        axes = make_constant("axes", [1])
-        steps = make_constant("steps", [1])
-
-        result = _try_narrow_slice(
-            data="x",
-            starts_input=starts,
-            ends_input=ends,
-            axes_input=axes,
-            steps_input=steps,
-            output="y",
-        )
-
-        # Should generate narrow since single axis and step=1
-        assert isinstance(result, str)
-        assert len(result) > 0
-        assert "y = x.narrow" in result
-        assert "1" in result  # axis
-        assert "2" in result  # start
-        assert "6" in result  # length (8-2=6)
-
-    def test_try_narrow_slice_multi_axis_fails(self):
-        """Test _try_narrow_slice returns None for multi-axis."""
-        starts = make_constant("starts", [2, 1])
-        ends = make_constant("ends", [8, 5])
-        axes = make_constant("axes", [0, 1])
-        steps = make_constant("steps", [1, 1])
-
-        result = _try_narrow_slice(
-            data="x",
-            starts_input=starts,
-            ends_input=ends,
-            axes_input=axes,
-            steps_input=steps,
-            output="y",
-        )
-
-        # Should fail for multi-axis
-        assert result is None
-
-    def test_try_narrow_slice_non_unit_step_fails(self):
-        """Test _try_narrow_slice returns None for step != 1."""
-        starts = make_constant("starts", [2])
-        ends = make_constant("ends", [8])
-        axes = make_constant("axes", [1])
-        steps = make_constant("steps", [2])
-
-        result = _try_narrow_slice(
-            data="x",
-            starts_input=starts,
-            ends_input=ends,
-            axes_input=axes,
-            steps_input=steps,
-            output="y",
-        )
-
-        # Should fail for step != 1
-        assert result is None
 
     def test_compute_inferred_dim_with_minus_one(self):
         """Test _compute_inferred_dim handles -1 dimension."""

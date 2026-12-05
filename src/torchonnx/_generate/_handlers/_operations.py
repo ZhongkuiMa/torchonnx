@@ -551,104 +551,92 @@ def _handle_arange(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -
     return f"{output} = torch.arange({args[0]}{device_expr})"
 
 
+def _as_list(values) -> list:
+    """Return ``values`` (a scalar or list from ``Tensor.tolist``) as a list."""
+    return values if isinstance(values, list) else [values]
+
+
+def _onnx_slice_indices(dim: int, start: int, end: int, step: int) -> range:
+    """Return the indices ONNX Slice selects on one axis of extent ``dim``.
+
+    Negative starts/ends count from the end; positive steps clamp both into
+    ``[0, dim]``, negative steps clamp ``start`` into ``[0, dim - 1]`` and
+    ``end`` into ``[-1, dim - 1]`` (ONNX Slice-13).
+    """
+    if step == 0:
+        raise ValueError("Slice step must be non-zero")
+    start = start + dim if start < 0 else start
+    end = end + dim if end < 0 else end
+    if step > 0:
+        start, end = min(max(start, 0), dim), min(max(end, 0), dim)
+    else:
+        start, end = min(max(start, 0), dim - 1), min(max(end, -1), dim - 1)
+    return range(start, end, step)
+
+
 def _generate_literal_slice(
-    data: str, starts: list, ends: list, axes: list, steps: list, output: str
+    data: str,
+    starts: list,
+    ends: list,
+    axes: list,
+    steps: list,
+    output: str,
+    data_shape: tuple | None = None,
 ) -> str:
     """Generate Python literal slicing code.
+
+    Positive steps map to Python slices, whose clamping matches ONNX. A
+    negative step needs the static axis extent: the selected indices are
+    sliced in increasing order and the axis is flipped afterwards.
 
     :param data: Data variable name.
     :param starts: Start indices.
     :param ends: End indices.
-    :param axes: Axes to slice.
+    :param axes: Axes to slice (negative axes count from the last).
     :param steps: Step sizes.
     :param output: Output variable name.
+    :param data_shape: Static data shape, if known.
 
     :return: Generated code
+    :raises ValueError: When the slice needs a rank or extent that is unknown.
     """
-    slice_parts = {}
+    rank = len(data_shape) if data_shape is not None else None
+    if rank is not None:
+        axes = [axis + rank if axis < 0 else axis for axis in axes]
+    elif any(axis < 0 for axis in axes) and not all(axis < 0 for axis in axes):
+        raise ValueError("Slice with mixed-sign axes needs a static input rank")
 
-    for i, axis in enumerate(axes):
-        start = starts[i] if starts[i] != INT64_MAX else 0
-        end = "" if ends[i] == INT64_MAX else ends[i]
-        step = steps[i]
-
-        # Build slice string for this axis
-        if step == 1:
-            if end == "":
-                slice_parts[axis] = f"{start}:" if start != 0 else ":"
+    slice_parts: dict[int, str] = {}
+    flips: list[int] = []
+    for start, end, axis, step in zip(starts, ends, axes, steps, strict=True):
+        if step > 0:
+            if end != INT64_MAX:
+                text = f"{start}:{end}"
             else:
-                slice_parts[axis] = f"{start}:{end}"
-        else:
-            if end == "":
-                slice_parts[axis] = f"{start}::{step}" if start != 0 else f"::{step}"
-            else:
-                slice_parts[axis] = f"{start}:{end}:{step}"
+                text = ("" if start == 0 else f"{start}") + ":"
+            slice_parts[axis] = text if step == 1 else f"{text}:{step}"
+            continue
+        dim = data_shape[axis] if data_shape is not None else None
+        if not isinstance(dim, int) or dim < 0:
+            raise ValueError("Slice with a negative step needs a static axis extent")
+        picked = _onnx_slice_indices(dim, start, end, step)
+        if len(picked) == 0:
+            slice_parts[axis] = "0:0"
+            continue
+        low, high = picked[-1], picked[0]
+        slice_parts[axis] = f"{low}:{high + 1}" + ("" if step == -1 else f":{-step}")
+        flips.append(axis)
 
-    # Build slice tuple
-    max_axis = max(axes) if axes else 0
-    slice_strs = [slice_parts.get(ax, ":") for ax in range(max_axis + 1)]
-    slice_expr = ", ".join(slice_strs)
-    return f"{output} = {data}[{slice_expr}]"
-
-
-def _try_narrow_slice(
-    data: str,
-    starts_input,
-    ends_input,
-    axes_input,
-    steps_input,
-    output: str,
-) -> str | None:
-    """Try to use torch.narrow for single-axis constant slicing.
-
-    :param data: Data variable name.
-    :param starts_input: Starts input (should be ConstantInfo).
-    :param ends_input: Ends input (should be ConstantInfo).
-    :param axes_input: Axes input.
-    :param steps_input: Steps input.
-    :param output: Output variable name.
-
-    :return: Generated code or None if narrow can't be used
-    """
-    # Get axes and steps values
-    if _is_absent_input(axes_input):
-        axes_list = [0]
+    if all(axis < 0 for axis in slice_parts):
+        # Unknown rank, negative axes only: index from the end.
+        width = -min(slice_parts) if slice_parts else 0
+        parts = ["..."] + [slice_parts.get(-width + k, ":") for k in range(width)]
     else:
-        assert isinstance(axes_input, ConstantInfo)
-        axes_list = axes_input.data.tolist()
-        if not isinstance(axes_list, list):
-            axes_list = [axes_list]
-
-    if _is_absent_input(steps_input):
-        steps_list = [1] * len(axes_list)
-    else:
-        assert isinstance(steps_input, ConstantInfo)
-        steps_list = steps_input.data.tolist()
-        if not isinstance(steps_list, list):
-            steps_list = [steps_list]
-
-    # Only use narrow for single-axis, step=1
-    if len(axes_list) != 1 or steps_list[0] != 1:
-        return None
-
-    axis = axes_list[0]
-    assert isinstance(starts_input, ConstantInfo)
-    assert isinstance(ends_input, ConstantInfo)
-    start_val = int(starts_input.data.item())
-    end_val = int(ends_input.data.item())
-    length = end_val - start_val
-
-    if length <= 0:
-        return None
-
-    return f"{output} = {data}.narrow({axis}, {start_val}, {length})"
-
-
-def _normalize_int64_max(values):
-    """Convert INT64_MAX to -1 in a list or scalar."""
-    if isinstance(values, list):
-        return [_normalize_int64_max(v) for v in values]
-    return -1 if values == INT64_MAX else values
+        parts = [slice_parts.get(axis, ":") for axis in range(max(slice_parts) + 1)]
+    expression = f"{data}[{', '.join(parts)}]"
+    if flips:
+        expression = f"{expression}.flip({tuple(sorted(flips))})"
+    return f"{output} = {expression}"
 
 
 def _encode_slice_input(input_val, default: str) -> str:
@@ -662,8 +650,7 @@ def _encode_slice_input(input_val, default: str) -> str:
     if _is_absent_input(input_val):
         return default
     if isinstance(input_val, ConstantInfo):
-        values = _normalize_int64_max(input_val.data.tolist())
-        return str(values)
+        return str(input_val.data.tolist())
 
     code_val = _get_input_code_name_selective(input_val)
     assert code_val is not None
@@ -721,20 +708,17 @@ def _handle_slice(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) ->
             if steps_input and isinstance(steps_input, ConstantInfo)
             else [1] * len(starts)
         )
-        return _generate_literal_slice(data, starts, ends, axes, steps, output)
-
-    # Check if we can use torch.narrow
-    axes_constant = _is_absent_input(axes_input) or isinstance(axes_input, ConstantInfo)
-    steps_constant = _is_absent_input(steps_input) or isinstance(steps_input, ConstantInfo)
-    starts_constant = isinstance(starts_input, ConstantInfo)
-    ends_constant = isinstance(ends_input, ConstantInfo)
-
-    if axes_constant and steps_constant and starts_constant and ends_constant:
-        narrow_code = _try_narrow_slice(
-            data, starts_input, ends_input, axes_input, steps_input, output
+        data_info = layer.inputs[0]
+        data_shape = data_info.shape if isinstance(data_info, VariableInfo) else None
+        return _generate_literal_slice(
+            data,
+            _as_list(starts),
+            _as_list(ends),
+            _as_list(axes),
+            _as_list(steps),
+            output,
+            data_shape,
         )
-        if narrow_code:
-            return narrow_code
 
     # Fall back to dynamic_slice helper
     ctx = _get_ctx()

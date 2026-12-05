@@ -106,33 +106,30 @@ def dequantize_linear(data, scale, zero_point=None, axis=1):
 
 
 def dynamic_slice(data, starts, ends, axes=None, steps=None):
-    """Dynamic slice helper for ONNX Slice operation."""
-    starts = torch.as_tensor(starts, device=data.device).to(torch.long)
-    ends = torch.as_tensor(ends, device=data.device).to(torch.long)
-    if axes is None:
-        axes = torch.arange(starts.numel(), device=data.device)
-    else:
-        axes = torch.as_tensor(axes, device=data.device).to(torch.long)
-    if steps is None:
-        steps = torch.ones_like(starts, device=starts.device)
-    else:
-        steps = torch.as_tensor(steps, device=data.device).to(torch.long)
+    """Dynamic slice helper for ONNX Slice operation (Slice-13 clamping)."""
 
-    dims = torch.as_tensor(data.shape, device=data.device)
-    dim_sizes = dims[axes]
-    starts = torch.where(starts < 0, dim_sizes + starts, starts)
-    ends = torch.where(ends < 0, dim_sizes + ends, ends)
-    zero = torch.zeros_like(dim_sizes, device=dim_sizes.device)
-    starts = torch.clamp(starts, min=zero, max=dim_sizes)
-    ends = torch.clamp(ends, min=zero, max=dim_sizes)
+    def _ints(values):
+        return [int(v) for v in torch.as_tensor(values).reshape(-1).tolist()]
 
-    index = [slice(None)] * data.ndim
-    for i in range(axes.shape[0]):
-        ax = axes[i].item()
-        idx = torch.arange(starts[i], ends[i], steps[i], device=data.device)
-        index[ax] = idx
+    starts, ends = _ints(starts), _ints(ends)
+    axes = list(range(len(starts))) if axes is None else _ints(axes)
+    steps = [1] * len(starts) if steps is None else _ints(steps)
 
-    return data[tuple(index)]
+    result = data
+    for start, end, axis, step in zip(starts, ends, axes, steps, strict=True):
+        axis = axis + data.ndim if axis < 0 else axis
+        dim = result.shape[axis]
+        if step == 0:
+            raise ValueError("Slice step must be non-zero")
+        start = start + dim if start < 0 else start
+        end = end + dim if end < 0 else end
+        if step > 0:
+            start, end = min(max(start, 0), dim), min(max(end, 0), dim)
+        else:
+            start, end = min(max(start, 0), dim - 1), min(max(end, -1), dim - 1)
+        index = torch.arange(start, end, step, device=data.device)
+        result = result.index_select(axis, index)
+    return result
 
 
 def scatter_nd(data, indices, updates, reduction="none"):

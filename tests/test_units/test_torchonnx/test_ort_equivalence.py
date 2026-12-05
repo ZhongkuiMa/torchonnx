@@ -28,6 +28,12 @@ def _model(nodes, inputs, outputs, initializers=(), opset: int = 20) -> onnx.Mod
     graph = helper.make_graph(nodes, "case", inputs, outputs, list(initializers))
     model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", opset)])
     model.ir_version = 8
+    inferred = {
+        value.name: value for value in onnx.shape_inference.infer_shapes(model).graph.output
+    }
+    for output in model.graph.output:
+        if not output.type.tensor_type.HasField("shape"):
+            output.CopyFrom(inferred[output.name])
     onnx.checker.check_model(model, full_check=True)
     return model
 
@@ -124,3 +130,72 @@ def test_runtime_conv_weight_without_kernel_shape_is_rejected(op_type, tmp_path)
     )
     with pytest.raises(ValueError, match="runtime weight"):
         _assert_matches_ort(model, {"X": _rand(1, 2, 5, 5), "W": _rand(2, 2, 3, 3)}, tmp_path)
+
+
+_INT64_MAX = np.iinfo(np.int64).max
+_INT64_MIN = np.iinfo(np.int64).min
+
+
+@pytest.mark.parametrize(
+    ("starts", "ends", "axes", "steps"),
+    [
+        ([1], [3], [-1], [1]),  # negative axis
+        ([0, 1], [2, 3], [-2, -1], [1, 1]),
+        ([-1], [_INT64_MIN], [1], [-1]),  # full reversal
+        ([5], [0], [2], [-2]),  # clamped reversed start
+        ([-100], [_INT64_MIN], [2], [-1]),  # start below range clamps to 0
+        ([_INT64_MAX], [_INT64_MAX], [1], [1]),  # empty: start past the end
+        ([1, 3], [_INT64_MAX, 0], [0, 2], [1, -1]),
+    ],
+)
+def test_constant_slice_matches_onnx_clamping(starts, ends, axes, steps, tmp_path):
+    """Literal slicing honours negative axes/steps and INT64 sentinels."""
+    inits = [
+        numpy_helper.from_array(np.array(v, np.int64), n)
+        for v, n in ((starts, "s"), (ends, "e"), (axes, "a"), (steps, "p"))
+    ]
+    node = helper.make_node("Slice", ["X", "s", "e", "a", "p"], ["Y"])
+    model = _model([node], [_value("X", [3, 4, 5])], [_value("Y", None)], inits)
+    _assert_matches_ort(model, {"X": _rand(3, 4, 5)}, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("starts", "ends", "axes", "steps"),
+    [
+        ([0, 1], [2, 4], [0, 2], [1, 2]),  # two sliced axes
+        ([-1], [_INT64_MIN], [1], [-1]),
+        ([0], [_INT64_MAX], [-1], [1]),
+    ],
+)
+def test_runtime_slice_matches_onnx(starts, ends, axes, steps, tmp_path):
+    """The non-vmap dynamic_slice helper matches ONNX with runtime starts."""
+    inits = [
+        numpy_helper.from_array(np.array(v, np.int64), n)
+        for v, n in ((ends, "e"), (axes, "a"), (steps, "p"))
+    ]
+    node = helper.make_node("Slice", ["X", "S", "e", "a", "p"], ["Y"])
+    model = _model(
+        [node],
+        [_value("X", [3, 4, 5]), _value("S", [len(starts)], TensorProto.INT64)],
+        [_value("Y", None)],
+        inits,
+    )
+    path = tmp_path / "case.onnx"
+    onnx.save(model, path)
+    feeds = {"X": _rand(3, 4, 5), "S": np.array(starts, np.int64)}
+    expected = ort.InferenceSession(str(path)).run(None, feeds)[0]
+    result = TorchONNX().convert(
+        str(path),
+        benchmark_name="case",
+        target_py_path=str(tmp_path / "case.py"),
+        target_pth_path=str(tmp_path / "case.pth"),
+        vmap_mode=False,
+    )
+    spec = importlib.util.spec_from_file_location("case_runtime", str(result.python_path))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    net = getattr(module, result.class_name)()
+    net.load_state_dict(torch.load(result.state_dict_path))
+    with torch.no_grad():
+        actual = net(*[torch.from_numpy(v) for v in feeds.values()])
+    np.testing.assert_array_equal(actual.numpy(), expected)
