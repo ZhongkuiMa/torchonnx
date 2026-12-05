@@ -287,3 +287,78 @@ def test_reshape_copies_symbolic_dim(tmp_path):
         [numpy_helper.from_array(np.array([0, 12], np.int64), "shape")],
     )
     _assert_matches_ort(model, {"X": _rand(5, 3, 4)}, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("indices", "axis"),
+    [
+        ([-1, 0, -2], 1),  # negative constant vector
+        ([[0, -1], [1, 2]], -1),  # negative axis, 2-D indices
+        ([[1, 0]], -2),
+    ],
+)
+def test_constant_gather_negative_indices_and_axis(indices, axis, tmp_path):
+    """Constant Gather indices count from the end; negative axes keep the shape."""
+    node = helper.make_node("Gather", ["X", "i"], ["Y"], axis=axis)
+    model = _model(
+        [node],
+        [_value("X", [2, 3])],
+        [_value("Y", None)],
+        [numpy_helper.from_array(np.array(indices, np.int64), "i")],
+    )
+    _assert_matches_ort(model, {"X": _rand(2, 3)}, tmp_path)
+
+
+@pytest.mark.parametrize("axis", [0, -1])
+def test_runtime_gather_negative_indices(axis, tmp_path):
+    """Runtime Gather indices may be negative, as in ONNX."""
+    node = helper.make_node("Gather", ["X", "I"], ["Y"], axis=axis)
+    model = _model(
+        [node],
+        [_value("X", [3, 3]), _value("I", [2, 2], TensorProto.INT64)],
+        [_value("Y", None)],
+    )
+    path = tmp_path / "case.onnx"
+    onnx.save(model, path)
+    feeds = {"X": _rand(3, 3), "I": np.array([[-1, 0], [2, -3]], np.int64)}
+    expected = ort.InferenceSession(str(path)).run(None, feeds)[0]
+    result = TorchONNX().convert(
+        str(path),
+        benchmark_name="case",
+        target_py_path=str(tmp_path / "case.py"),
+        target_pth_path=str(tmp_path / "case.pth"),
+        vmap_mode=False,
+    )
+    spec = importlib.util.spec_from_file_location("case_gather", str(result.python_path))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    net = getattr(module, result.class_name)()
+    with torch.no_grad():
+        actual = net(*[torch.from_numpy(v) for v in feeds.values()])
+    np.testing.assert_array_equal(actual.numpy(), expected)
+
+
+def test_scalar_gather_out_of_range_index_raises(tmp_path):
+    """An INT64_MAX scalar index is out of range, not an alias of -1."""
+    node = helper.make_node("Gather", ["X", "i"], ["Y"], axis=1)
+    model = _model(
+        [node],
+        [_value("X", [2, 3])],
+        [_value("Y", None)],
+        [numpy_helper.from_array(np.array(_INT64_MAX, np.int64), "i")],
+    )
+    path = tmp_path / "case.onnx"
+    onnx.save(model, path)
+    result = TorchONNX().convert(
+        str(path),
+        benchmark_name="case",
+        target_py_path=str(tmp_path / "case.py"),
+        target_pth_path=str(tmp_path / "case.pth"),
+    )
+    spec = importlib.util.spec_from_file_location("case_gather_oob", str(result.python_path))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    net = getattr(module, result.class_name)()
+    net.load_state_dict(torch.load(result.state_dict_path))
+    with pytest.raises(IndexError), torch.no_grad():
+        net(torch.from_numpy(_rand(2, 3)))

@@ -421,7 +421,16 @@ def _handle_gather(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -
 
     # Get axis argument
     axis_arg = next((arg for arg in layer.arguments if arg.pytorch_name == "axis"), None)
-    axis = int(axis_arg.value) if axis_arg else 0
+    axis_value = int(axis_arg.value) if axis_arg else 0
+    data_info = layer.inputs[0]
+    data_shape = data_info.shape if isinstance(data_info, VariableInfo) else None
+    if axis_value >= 0:
+        axis = str(axis_value)
+    elif data_shape is not None:
+        axis = str(axis_value + len(data_shape))
+    else:
+        # Unknown rank: normalize at runtime so shape slicing stays correct.
+        axis = f"({axis_value} % {data}.dim())"
 
     # Check if indices is a constant - use literals only for small indices (<=10 elements)
     if isinstance(indices_input, ConstantInfo):
@@ -430,10 +439,9 @@ def _handle_gather(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -
         if indices_data.ndim == 0:
             # A rank-zero ONNX index removes the selected data axis. A length-one
             # vector must instead preserve that axis, even though both contain one
-            # element. ``torch.select`` also handles negative axes correctly.
-            idx_value = int(indices_data.item())
-            idx_value = -1 if idx_value == INT64_MAX else idx_value
-            return f"{output} = torch.select({data}, {axis}, {idx_value})"
+            # element. ``torch.select`` handles negative indices and raises on an
+            # out-of-range one, like ONNX Runtime.
+            return f"{output} = torch.select({data}, {axis_value}, {int(indices_data.item())})"
         # All indices use buffer reference for device control and performance
         # (avoid creating tensors on every forward pass). Multi-dim ONNX
         # Gather requires the post-index_select tensor to be reshaped from
@@ -444,7 +452,10 @@ def _handle_gather(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -
         # explicitly because the indices shape is known at codegen time.
         indices_code = _get_input_code_name_selective(indices_input)
         indices_shape = tuple(indices_data.shape)
-        select_expr = f"{data}.index_select({axis}, {indices_code}.reshape(-1).long())"
+        flat = f"{indices_code}.reshape(-1).long()"
+        if bool((indices_data < 0).any()):
+            flat = _wrap_negative_indices(flat, data, axis)
+        select_expr = f"{data}.index_select({axis_value}, {flat})"
         if len(indices_shape) >= 2:
             reshape_expr = f"*{data}.shape[:{axis}], *{indices_shape}, *{data}.shape[{axis} + 1:]"
             return f"{output} = {select_expr}.reshape({reshape_expr})"
@@ -458,16 +469,24 @@ def _handle_gather(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -
     #   - 1-D indices: indices.shape == (n,), so the reshape is a no-op;
     #   - K-D indices (K >= 2): the reshape restores the indices.shape
     #     dimensions that index_select otherwise flattened away.
-    # The old code branched between squeeze (scalar) and bare index_select
-    # (K >= 1) and silently rank-collapsed K-D indices, which then surfaced
-    # as a cryptic matmul shape error far from the offending Gather.
+    # Negative runtime indices count from the end, as in ONNX.
     indices_code = _get_input_code_name_selective(indices_input)
+    flat = _wrap_negative_indices(f"{indices_code}.reshape(-1).long()", data, axis)
     return (
-        f"{output} = {data}.index_select({axis}, {indices_code}.reshape(-1).long())"
+        f"{output} = {data}.index_select({axis_value}, {flat})"
         f".reshape("
         f"*{data}.shape[:{axis}], *{indices_code}.shape, *{data}.shape[{axis} + 1:]"
         f")"
     )
+
+
+def _wrap_negative_indices(flat: str, data: str, axis: str) -> str:
+    """Return an expression adding the axis extent to negative indices.
+
+    Out-of-range indices are left as they are so ``index_select`` raises,
+    matching ONNX Runtime instead of silently wrapping them.
+    """
+    return f"(lambda i: torch.where(i < 0, i + {data}.shape[{axis}], i))({flat})"
 
 
 def _handle_constant_of_shape(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -> str:
