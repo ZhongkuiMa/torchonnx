@@ -456,55 +456,144 @@ def _extract_gelu_args(
     :return: PyTorch GELU constructor arguments
     """
     attrs = extract_onnx_attrs(node, initializers)
-    approximation = attrs.get("approximation", "none")
-    return {"approximate": approximation} if approximation != "none" else {}
+    approximate = attrs.get("approximate", "none")
+    return {"approximate": approximate} if approximate != "none" else {}
+
+
+_TORCH_INTERP_MODES = {3: "linear", 4: "bilinear", 5: "trilinear"}
+_HALF_PIXEL_MODES = ("half_pixel", "pytorch_half_pixel")
+
+
+def _resize_factors(
+    node: NodeProto, initializers: dict[str, TensorProto], attrs: dict[str, Any]
+) -> tuple[str, list] | None:
+    """Return ``("scale_factor" | "size", full-rank values)`` or ``None``.
+
+    ONNX Resize has inputs ``[X, roi, scales, sizes]`` (exactly one of scales
+    and sizes populated; roi is never a scale). Legacy Upsample used its
+    second input for scales.
+    """
+    from onnx import numpy_helper
+
+    candidates = [(2, "scale_factor"), (3, "size")]
+    if node.op_type == "Upsample":
+        if attrs.get("scales"):  # Upsample-7 carries scales as an attribute.
+            return "scale_factor", list(attrs["scales"])
+        candidates = [(1, "scale_factor")]
+    for index, key in candidates:
+        if len(node.input) > index and node.input[index] in initializers:
+            values = numpy_helper.to_array(initializers[node.input[index]]).tolist()
+            if len(values) > 0:
+                return key, values
+    return None
+
+
+def _half_pixel_nearest_is_floor(scales: list, nearest_mode: str) -> bool:
+    """Whether half-pixel nearest equals torch's ``floor(dst / scale)`` source.
+
+    With ``x = dst / s`` and ``s = p / q`` in lowest terms, half-pixel reads
+    ``round(x + 1 / (2 s) - 1 / 2)``. Ties-down rounding gives
+    ``ceil(x + q / (2 p)) - 1``, which equals ``floor(x)`` iff
+    ``frac(x) + q / (2 p) <= 1`` for every reachable ``frac(x)`` (at most
+    ``1 - 1 / p``), i.e. ``q <= 2``. Ties-up rounding needs the strict
+    inequality, i.e. ``q == 1``.
+    """
+    from fractions import Fraction
+
+    limit = {"round_prefer_floor": 2, "round_prefer_ceil": 1}.get(nearest_mode)
+    if limit is None:
+        return False
+    for value in scales:
+        ratio = Fraction(float(value)).limit_denominator(64)
+        if ratio <= 0 or float(ratio) != float(value) or ratio.denominator > limit:
+            return False
+    return True
+
+
+def _check_upsample_reproducible(
+    node: NodeProto, attrs: dict[str, Any], key: str, values: list
+) -> tuple[str, dict[str, Any]]:
+    """Validate that ``nn.Upsample`` reproduces the ONNX resize exactly.
+
+    :return: ``(torch_mode, extra_kwargs)``.
+    :raises ValueError: For attribute combinations Upsample cannot express.
+    """
+    op = node.op_type
+    if op == "Upsample":
+        # Upsample-7/9 is Resize with asymmetric coordinates and floor rounding.
+        attrs = {**attrs, "coordinate_transformation_mode": "asymmetric", "nearest_mode": "floor"}
+    for name, default in (
+        ("axes", None),
+        ("antialias", 0),
+        ("exclude_outside", 0),
+        ("keep_aspect_ratio_policy", "stretch"),
+    ):
+        if attrs.get(name, default) not in (default, [], ()):
+            raise ValueError(f"{op} {name}={attrs[name]!r} is not representable by nn.Upsample")
+    rank = len(values)
+    if rank < 3:
+        raise ValueError(f"{op} on a rank-{rank} input is not representable by nn.Upsample")
+    if key == "scale_factor" and any(float(v) != 1.0 for v in values[:2]):
+        raise ValueError(f"{op} scales {values[:2]} on batch/channel axes are not supported")
+
+    mode = attrs.get("mode", "nearest")
+    transform = attrs.get("coordinate_transformation_mode", "half_pixel")
+    if mode == "nearest":
+        nearest = attrs.get("nearest_mode", "round_prefer_floor")
+        if (transform, nearest) == ("asymmetric", "floor"):
+            return "nearest", {}
+        if (
+            transform in _HALF_PIXEL_MODES
+            and key == "scale_factor"
+            and _half_pixel_nearest_is_floor(values[2:], nearest)
+        ):
+            return "nearest", {}
+        raise ValueError(
+            f"{op} nearest with coordinate_transformation_mode={transform!r}, "
+            f"nearest_mode={nearest!r} and {key}={values} is not representable by nn.Upsample"
+        )
+    if mode in ("linear", "cubic"):
+        if mode == "cubic" and (rank != 4 or float(attrs.get("cubic_coeff_a", -0.75)) != -0.75):
+            raise ValueError(f"{op} cubic is only representable as 2-D bicubic with a=-0.75")
+        if transform in _HALF_PIXEL_MODES:
+            align_corners = False
+        elif transform == "align_corners":
+            align_corners = True
+        else:
+            raise ValueError(
+                f"{op} {mode} with coordinate_transformation_mode={transform!r} "
+                "is not representable by nn.Upsample"
+            )
+        torch_mode = "bicubic" if mode == "cubic" else _TORCH_INTERP_MODES[rank]
+        return torch_mode, {"align_corners": align_corners}
+    raise ValueError(f"{op} mode={mode!r} is not supported")
 
 
 def _extract_upsample_args(
     node: NodeProto,
     initializers: dict[str, TensorProto],
 ) -> dict[str, Any]:
-    """Map ONNX Upsample attributes to PyTorch Upsample arguments.
+    """Map ONNX Resize/Upsample attributes to PyTorch Upsample arguments.
 
-    :param node: ONNX Upsample node.
+    Only attribute combinations that ``nn.Upsample`` reproduces exactly are
+    accepted; anything else raises instead of silently resampling differently.
+
+    :param node: ONNX Resize or Upsample node.
     :param initializers: All ONNX initializers.
 
     :return: PyTorch Upsample constructor arguments
+    :raises ValueError: For combinations ``nn.Upsample`` cannot express.
     """
-    from onnx import numpy_helper
-
     attrs = extract_onnx_attrs(node, initializers)
-    mode = attrs.get("mode", "nearest")
-
-    # ONNX Resize has inputs [X, roi, scales, sizes]. Exactly one of scales
-    # and sizes is populated; roi is semantic data and must never be mistaken
-    # for a legacy Upsample scale tensor.
-    if len(node.input) > 2 and node.input[2] in initializers:
-        scales = numpy_helper.to_array(initializers[node.input[2]])
-        if len(scales) > 0:
-            if len(scales) > 2:
-                scales = scales[2:]
-            return {"scale_factor": tuple(scales.tolist()), "mode": mode}
-
-    if len(node.input) > 3 and node.input[3] in initializers:
-        sizes = numpy_helper.to_array(initializers[node.input[3]])
-        if len(sizes) > 0:
-            if len(sizes) > 2:
-                sizes = sizes[2:]
-            return {"size": tuple(int(value) for value in sizes.tolist()), "mode": mode}
-
-    # Legacy Upsample used its second input for scales. Resize's second input
-    # is ROI, so keep this fallback exclusive to the old OpType.
-    if len(node.input) > 1 and node.input[1] in initializers:
-        if node.op_type != "Upsample":
-            return {"mode": mode}
-        scales = numpy_helper.to_array(initializers[node.input[1]])
-        if len(scales) > 0:
-            if len(scales) > 2:
-                scales = scales[2:]
-            return {"scale_factor": tuple(scales.tolist()), "mode": mode}
-
-    return {"mode": mode}
+    factors = _resize_factors(node, initializers, attrs)
+    if factors is None:
+        raise ValueError(f"{node.op_type} needs constant scales or sizes to map to nn.Upsample")
+    key, values = factors
+    mode, extra = _check_upsample_reproducible(node, attrs, key, values)
+    spatial = values[2:]
+    if key == "size":
+        return {"size": tuple(int(v) for v in spatial), "mode": mode, **extra}
+    return {"scale_factor": tuple(float(v) for v in spatial), "mode": mode, **extra}
 
 
 _ONNX_TO_PYTORCH_ARGS: dict[str, Any] = {

@@ -819,35 +819,45 @@ class TestLayerExtractionEdgeCases:
             assert args["alpha"] == 1.0
 
     def test_extract_upsample_scales_attribute(self):
-        """Test Upsample with scales attribute."""
-        # Upsample with scales parameter
+        """Upsample-7 scales attribute maps to the spatial scale factor."""
         node = onnx.helper.make_node(
             "Upsample", inputs=["X"], outputs=["Y"], scales=[1.0, 1.0, 2.0, 2.0]
         )
 
-        args = _extract_upsample_args(node, {})
-        assert isinstance(args, dict)
+        assert _extract_upsample_args(node, {}) == {"scale_factor": (2.0, 2.0), "mode": "nearest"}
 
-    def test_extract_upsample_mode_attribute(self):
-        """Test Upsample with mode attribute."""
-        # Upsample with mode parameter (nearest, linear, etc.)
+    def test_extract_upsample_linear_is_rejected(self):
+        """Upsample linear uses asymmetric coordinates, which nn.Upsample lacks."""
         node = onnx.helper.make_node(
-            "Upsample", inputs=["X"], outputs=["Y"], mode="nearest", scales=[1.0, 1.0, 2.0, 2.0]
+            "Upsample", inputs=["X"], outputs=["Y"], mode="linear", scales=[1.0, 1.0, 2.0, 2.0]
         )
 
-        args = _extract_upsample_args(node, {})
-        assert isinstance(args, dict)
+        with pytest.raises(ValueError, match="asymmetric"):
+            _extract_upsample_args(node, {})
 
     def test_extract_resize_static_sizes(self):
         """Resize sizes map to the PyTorch output-size argument, not ROI."""
         sizes = onnx.helper.make_tensor("sizes", onnx.TensorProto.INT64, [4], [1, 1, 1, 7])
         node = onnx.helper.make_node(
-            "Resize", inputs=["X", "", "", "sizes"], outputs=["Y"], mode="nearest"
+            "Resize",
+            inputs=["X", "", "", "sizes"],
+            outputs=["Y"],
+            mode="nearest",
+            coordinate_transformation_mode="asymmetric",
+            nearest_mode="floor",
         )
 
         args = _extract_upsample_args(node, {"sizes": sizes})
 
         assert args == {"size": (1, 7), "mode": "nearest"}
+
+    def test_resize_half_pixel_sizes_is_rejected(self):
+        """Half-pixel nearest with sizes depends on the unknown input extent."""
+        sizes = onnx.helper.make_tensor("sizes", onnx.TensorProto.INT64, [4], [1, 1, 1, 7])
+        node = onnx.helper.make_node("Resize", inputs=["X", "", "", "sizes"], outputs=["Y"])
+
+        with pytest.raises(ValueError, match="not representable"):
+            _extract_upsample_args(node, {"sizes": sizes})
 
     def test_resize_roi_is_not_a_legacy_scale(self):
         """A Resize ROI cannot silently become an Upsample scale factor."""
@@ -856,9 +866,75 @@ class TestLayerExtractionEdgeCases:
         )
         node = onnx.helper.make_node("Resize", inputs=["X", "roi"], outputs=["Y"])
 
-        args = _extract_upsample_args(node, {"roi": roi})
+        with pytest.raises(ValueError, match="constant scales or sizes"):
+            _extract_upsample_args(node, {"roi": roi})
 
-        assert args == {"mode": "nearest"}
+    @pytest.mark.parametrize(
+        ("attrs", "scales", "message"),
+        [
+            ({"axes": [3]}, [2.0], "axes"),
+            ({"antialias": 1}, [1.0, 1.0, 0.5, 0.5], "antialias"),
+            ({}, [1.0, 2.0, 2.0, 2.0], "batch/channel"),
+            ({"mode": "cubic", "cubic_coeff_a": -0.5}, [1.0, 1.0, 2.0, 2.0], "a=-0.75"),
+            (
+                {"mode": "linear", "coordinate_transformation_mode": "tf_crop_and_resize"},
+                [1.0, 1.0, 2.0, 2.0],
+                "not representable",
+            ),
+            ({}, [1.0, 1.0, 0.6, 0.6], "not representable"),
+            ({"nearest_mode": "round_prefer_ceil"}, [1.0, 1.0, 1.5, 1.5], "not representable"),
+            ({"nearest_mode": "round_prefer_floor"}, [1.0, 1.0, 0.75, 0.75], "not representable"),
+        ],
+    )
+    def test_resize_unrepresentable_attributes_are_rejected(self, attrs, scales, message):
+        """Resize combinations nn.Upsample would compute differently fail at conversion."""
+        scale = onnx.helper.make_tensor("scales", onnx.TensorProto.FLOAT, [len(scales)], scales)
+        node = onnx.helper.make_node("Resize", inputs=["X", "", "scales"], outputs=["Y"], **attrs)
+
+        with pytest.raises(ValueError, match=message):
+            _extract_upsample_args(node, {"scales": scale})
+
+    @pytest.mark.parametrize(
+        ("attrs", "expected"),
+        [
+            ({"mode": "linear"}, {"mode": "bilinear", "align_corners": False}),
+            (
+                {"mode": "linear", "coordinate_transformation_mode": "align_corners"},
+                {"mode": "bilinear", "align_corners": True},
+            ),
+            ({"mode": "cubic"}, {"mode": "bicubic", "align_corners": False}),
+            ({}, {"mode": "nearest"}),
+            ({"nearest_mode": "round_prefer_ceil"}, {"mode": "nearest"}),
+        ],
+    )
+    def test_resize_interpolation_modes_map_to_torch(self, attrs, expected):
+        """ONNX linear/cubic map to the rank-specific torch interpolation mode."""
+        scale = onnx.helper.make_tensor("scales", onnx.TensorProto.FLOAT, [4], [1, 1, 2, 2])
+        node = onnx.helper.make_node("Resize", inputs=["X", "", "scales"], outputs=["Y"], **attrs)
+
+        assert _extract_upsample_args(node, {"scales": scale}) == {
+            "scale_factor": (2.0, 2.0),
+            **expected,
+        }
+
+    @pytest.mark.parametrize("scale", [0.5, 1.5, 3.0])
+    def test_resize_half_pixel_nearest_with_half_denominator(self, scale):
+        """Half-pixel ties-down nearest equals floor mapping when 2 * scale is integral."""
+        scales = onnx.helper.make_tensor(
+            "scales", onnx.TensorProto.FLOAT, [4], [1.0, 1.0, scale, scale]
+        )
+        node = onnx.helper.make_node("Resize", inputs=["X", "", "scales"], outputs=["Y"])
+
+        assert _extract_upsample_args(node, {"scales": scales}) == {
+            "scale_factor": (scale, scale),
+            "mode": "nearest",
+        }
+
+    def test_gelu_tanh_approximation_is_kept(self):
+        """ONNX Gelu approximate='tanh' maps to the PyTorch tanh GELU."""
+        node = onnx.helper.make_node("Gelu", inputs=["X"], outputs=["Y"], approximate="tanh")
+
+        assert _extract_gelu_args(node, {}) == {"approximate": "tanh"}
 
     def test_globalavgpool_maps_to_rank_agnostic_operation(self):
         """Map GlobalAveragePool to its spatial reduction operation."""

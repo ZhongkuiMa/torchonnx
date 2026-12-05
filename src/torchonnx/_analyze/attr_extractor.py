@@ -423,7 +423,7 @@ EXTRACT_ATTRS_MAP: dict[str, Callable[[NodeProto, dict[str, TensorProto]], dict[
     "Tanh": _get_attrs_simple({}),
     "Transpose": _get_attrs_transpose,
     "Unsqueeze": _get_attrs_simple({"axes": None}),
-    "Upsample": _get_attrs_simple({"mode": "nearest"}),
+    "Upsample": _get_attrs_simple({"mode": "nearest", "scales": None}),
     "Where": _get_attrs_simple({}),
 }
 
