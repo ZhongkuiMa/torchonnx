@@ -99,7 +99,10 @@ def convert_to_pytorch_type(node: NodeProto, initializers: dict[str, TensorProto
         node.op_type == "Gemm"
         and node.op_type in ONNX_TO_PYTORCH_LAYERS
         and len(node.input) >= 2
-        and node.input[1] not in initializers
+        and (
+            any(name and name not in initializers for name in node.input[1:])
+            or any(attr.name == "transA" and attr.i for attr in node.attribute)
+        )
     ):
         return "F.linear"
     if node.op_type in ONNX_TO_PYTORCH_LAYERS:

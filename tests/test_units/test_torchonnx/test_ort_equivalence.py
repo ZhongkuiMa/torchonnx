@@ -1,0 +1,98 @@
+"""Converted modules reproduce ONNX Runtime on attribute-heavy operators.
+
+Each case builds a one-node ONNX graph, converts it in both vmap modes and
+compares the generated module against ONNX Runtime on the same input.
+"""
+
+from __future__ import annotations
+
+__docformat__ = "restructuredtext"
+
+import importlib.util
+
+import numpy as np
+import onnx
+import onnxruntime as ort
+import pytest
+import torch
+from onnx import TensorProto, helper, numpy_helper
+
+from torchonnx import TorchONNX
+
+
+def _value(name: str, shape: list[int], dtype: int = TensorProto.FLOAT):
+    return helper.make_tensor_value_info(name, dtype, shape)
+
+
+def _model(nodes, inputs, outputs, initializers=(), opset: int = 20) -> onnx.ModelProto:
+    graph = helper.make_graph(nodes, "case", inputs, outputs, list(initializers))
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", opset)])
+    model.ir_version = 8
+    onnx.checker.check_model(model, full_check=True)
+    return model
+
+
+def _assert_matches_ort(model: onnx.ModelProto, feeds: dict[str, np.ndarray], tmp_path) -> None:
+    path = tmp_path / "case.onnx"
+    onnx.save(model, path)
+    expected = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"]).run(None, feeds)
+    for vmap_mode in (True, False):
+        result = TorchONNX().convert(
+            str(path),
+            benchmark_name=f"case_{vmap_mode}",
+            target_py_path=str(tmp_path / f"case_{vmap_mode}.py"),
+            target_pth_path=str(tmp_path / f"case_{vmap_mode}.pth"),
+            vmap_mode=vmap_mode,
+        )
+        spec = importlib.util.spec_from_file_location(f"case_{vmap_mode}", str(result.python_path))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        net = getattr(module, result.class_name)()
+        net.load_state_dict(torch.load(result.state_dict_path))
+        net.eval()
+        with torch.no_grad():
+            actual = net(*[torch.from_numpy(value) for value in feeds.values()])
+        if not isinstance(actual, (tuple, list)):
+            actual = [actual]
+        for want, got in zip(expected, actual, strict=True):
+            np.testing.assert_allclose(got.numpy(), want, rtol=1e-5, atol=1e-5)
+
+
+def _rand(*shape: int, seed: int = 0) -> np.ndarray:
+    return np.random.default_rng(seed).standard_normal(shape).astype(np.float32)
+
+
+@pytest.mark.parametrize(
+    ("attrs", "b_shape"),
+    [
+        ({}, [3, 4]),
+        ({"transB": 1}, [4, 3]),
+        ({"transB": 1, "alpha": 0.5, "beta": 2.0}, [4, 3]),
+        ({"alpha": -1.5}, [3, 4]),
+    ],
+)
+def test_gemm_with_runtime_weight(attrs, b_shape, tmp_path):
+    """Runtime-B Gemm honours transB, alpha and beta."""
+    node = helper.make_node("Gemm", ["A", "B", "C"], ["Y"], **attrs)
+    model = _model(
+        [node],
+        [_value("A", [2, 3]), _value("B", b_shape)],
+        [_value("Y", [2, 4])],
+        [numpy_helper.from_array(_rand(4, seed=2), "C")],
+    )
+    _assert_matches_ort(model, {"A": _rand(2, 3), "B": _rand(*b_shape, seed=1)}, tmp_path)
+
+
+def test_gemm_trans_a_with_constant_weight(tmp_path):
+    """A transposed Gemm input converts instead of raising."""
+    node = helper.make_node("Gemm", ["A", "B", "C"], ["Y"], transA=1, alpha=2.0)
+    model = _model(
+        [node],
+        [_value("A", [3, 2])],
+        [_value("Y", [2, 4])],
+        [
+            numpy_helper.from_array(_rand(3, 4, seed=1), "B"),
+            numpy_helper.from_array(_rand(4, seed=2), "C"),
+        ],
+    )
+    _assert_matches_ort(model, {"A": _rand(3, 2)}, tmp_path)

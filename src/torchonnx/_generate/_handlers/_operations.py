@@ -1112,33 +1112,43 @@ def _handle_variadic_minmax(layer: SemanticLayerIR, layer_name_mapping: dict[str
 
 
 def _handle_linear(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -> str:
-    """Handle F.linear operation.
+    """Handle a Gemm whose B (or C) is a runtime tensor.
 
-    F.linear(input, weight, bias=None) performs a linear transformation.
-
-    ONNX Gemm behavior depends on transB attribute:
-      - transB=0 (default): weight shape = (in_features, out_features) -> needs transpose
-      - transB=1: weight shape = (out_features, in_features) -> already correct
-
-    PyTorch F.linear expects: weight shape = (out_features, in_features)
+    ONNX Gemm computes ``alpha * A' @ B' + beta * C`` where ``A'`` / ``B'``
+    are transposed when ``transA`` / ``transB`` is set. The common case
+    (``transA=0``, ``alpha=beta=1``) emits ``F.linear`` with ``B`` (or
+    ``B^T`` when ``transB=0``) as the ``(out, in)`` weight; anything else
+    emits the explicit matmul form.
 
     :param layer: Semantic layer IR.
 
     :return: Generated code line
     """
-    inputs = _get_input_code_names(layer)
+    _require_min_inputs(layer, 2, "Gemm")
     output = layer.outputs[0].code_name
+    names = _get_input_code_names(layer)
+    data, weight = names[0], names[1]
+    bias = names[2] if len(layer.inputs) >= 3 and not _is_absent_input(layer.inputs[2]) else None
+    args = {arg.pytorch_name: arg.value for arg in layer.arguments}
+    alpha = float(args.get("alpha", 1.0))
+    beta = float(args.get("beta", 1.0))
+    trans_a = int(args.get("transA", 0))
+    trans_b = int(args.get("transB", 0))
 
-    _require_min_inputs(layer, 2, "Linear")
+    if not trans_a and alpha == 1.0 and (bias is None or beta == 1.0):
+        linear_weight = weight if trans_b else f"{weight}.transpose(-2, -1)"
+        if bias is not None:
+            return f"{output} = F.linear({data}, {linear_weight}, {bias})"
+        return f"{output} = F.linear({data}, {linear_weight})"
 
-    # F.linear takes input, weight, and optional bias
-    data = inputs[0]
-    weight = inputs[1]
-    bias = inputs[2] if len(inputs) >= 3 else None
-
-    if bias:
-        return f"{output} = F.linear({data}, {weight}, {bias})"
-    return f"{output} = F.linear({data}, {weight})"
+    lhs = f"{data}.transpose(-2, -1)" if trans_a else data
+    rhs = f"{weight}.transpose(-2, -1)" if trans_b else weight
+    expression = f"torch.matmul({lhs}, {rhs})"
+    if alpha != 1.0:
+        expression = f"{alpha!r} * {expression}"
+    if bias is not None and beta != 0.0:
+        expression += f" + {bias}" if beta == 1.0 else f" + {beta!r} * {bias}"
+    return f"{output} = {expression}"
 
 
 def _get_conv_func_from_ndim(ndim: int) -> str | None:
