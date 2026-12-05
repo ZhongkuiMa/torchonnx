@@ -829,9 +829,15 @@ def _handle_shape(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) ->
     """
     inputs = _get_input_code_names(layer)
     output = layer.outputs[0].code_name
-
+    args = {arg.pytorch_name: arg.value for arg in layer.arguments}
+    # ONNX clamps start/end into [0, rank] after adding rank to negatives,
+    # exactly like Python tuple slicing.
+    bounds = ""
+    if "start" in args or "end" in args:
+        bounds = f"[{args.get('start', '')}:{args.get('end', '')}]"
     return (
-        f"{output} = torch.tensor({inputs[0]}.shape, dtype=torch.int64, device={inputs[0]}.device)"
+        f"{output} = torch.tensor({inputs[0]}.shape{bounds}, dtype=torch.int64, "
+        f"device={inputs[0]}.device)"
     )
 
 
@@ -1357,6 +1363,7 @@ def _handle_reshape(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) 
     _require_min_inputs(layer, 2, "Reshape")
     data = _get_input_code_name_selective(layer.inputs[0])
     shape_input = layer.inputs[1]
+    allowzero = any(arg.pytorch_name == "allowzero" and arg.value for arg in layer.arguments)
     if isinstance(shape_input, ConstantInfo):
         shape_data = shape_input.data
         shape_list: list[int] = shape_data.tolist()
@@ -1367,12 +1374,21 @@ def _handle_reshape(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) 
         # ONNX Reshape with allowzero=0 (the default) treats a target dim of 0 as
         # "copy the input dim at the SAME index" -- NOT a literal zero. Resolve it
         # before emitting a literal .reshape(); mirrors pova's _extract_target_shape.
-        if input_shape is not None and 0 in shape_list:
+        # With allowzero=1 a 0 is a literal zero, which torch reshape matches.
+        if not allowzero and 0 in shape_list:
+            resolved: list[int | None] = []
+            for i in range(len(shape_list)):
+                dim = input_shape[i] if input_shape is not None and i < len(input_shape) else None
+                resolved.append(dim if isinstance(dim, int) and dim >= 0 else None)
+            if any(d == 0 and resolved[i] is None for i, d in enumerate(shape_list)):
+                # A symbolic copied dim: read it from the runtime tensor.
+                dims = [
+                    f"{data}.shape[{i}]" if d == 0 else str(d) for i, d in enumerate(shape_list)
+                ]
+                return f"{output} = {data}.reshape({', '.join(dims)})"
             shape_list = [
-                int(input_shape[i])
-                if (d == 0 and i < len(input_shape) and isinstance(input_shape[i], int))
-                else d
-                for i, d in enumerate(shape_list)
+                dim if d == 0 and dim is not None else d
+                for d, dim in zip(shape_list, resolved, strict=True)
             ]
         if len(shape_list) == 2 and shape_list[1] == -1:
             return f"{output} = {data}.flatten(1)"
@@ -1392,7 +1408,12 @@ def _handle_reshape(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) 
                 shape_list[0] = -1
         return f"{output} = {data}.reshape{tuple(shape_list)}"
     shape_code = _get_input_code_name_selective(shape_input)
-    return f"{output} = {data}.reshape([int(x) for x in {shape_code}.tolist()])"
+    if allowzero:
+        return f"{output} = {data}.reshape([int(x) for x in {shape_code}.tolist()])"
+    return (
+        f"{output} = {data}.reshape([int(x) if int(x) != 0 else {data}.shape[i] "
+        f"for i, x in enumerate({shape_code}.tolist())])"
+    )
 
 
 def _handle_flatten(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -> str:

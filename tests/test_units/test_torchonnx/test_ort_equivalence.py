@@ -241,3 +241,49 @@ def test_integer_div_truncates_toward_zero(constant_first, tmp_path):
         [numpy_helper.from_array(value, "c")],
     )
     _assert_matches_ort(model, {"X": np.array([7, -7, 3, -2], np.int64)}, tmp_path)
+
+
+@pytest.mark.parametrize(
+    "attrs",
+    [{}, {"start": 1}, {"end": -1}, {"start": -2, "end": 10}, {"start": 5}, {"start": 2, "end": 1}],
+)
+def test_shape_start_end_match_onnx(attrs, tmp_path):
+    """Shape start/end slice the dimension vector with ONNX clamping."""
+    node = helper.make_node("Shape", ["X"], ["Y"], **attrs)
+    model = _model([node], [_value("X", [1, 2, 3])], [_value("Y", None, TensorProto.INT64)])
+    _assert_matches_ort(model, {"X": _rand(1, 2, 3)}, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("target", "allowzero", "out_shape"),
+    [
+        ([0, 3, 0], 0, [2, 3, 4]),  # copy dims 0 and 2
+        ([0, -1], 0, [2, 12]),
+        ([2, 12], 1, [2, 12]),
+        ([0, 4], 1, None),  # literal zero needs an empty input
+    ],
+)
+def test_reshape_zero_semantics_match_onnx(target, allowzero, out_shape, tmp_path):
+    """Reshape copies a 0 dim by default and keeps it literal with allowzero=1."""
+    in_shape = [0, 2, 4] if out_shape is None else [2, 3, 4]
+    node = helper.make_node("Reshape", ["X", "shape"], ["Y"], allowzero=allowzero)
+    model = _model(
+        [node],
+        [_value("X", in_shape)],
+        [_value("Y", out_shape or [0, 4])],
+        [numpy_helper.from_array(np.array(target, np.int64), "shape")],
+        opset=14,
+    )
+    _assert_matches_ort(model, {"X": _rand(*in_shape)}, tmp_path)
+
+
+def test_reshape_copies_symbolic_dim(tmp_path):
+    """A 0 over a symbolic input dim reads the runtime extent."""
+    node = helper.make_node("Reshape", ["X", "shape"], ["Y"])
+    model = _model(
+        [node],
+        [_value("X", ["N", 3, 4])],
+        [_value("Y", ["N", 12])],
+        [numpy_helper.from_array(np.array([0, 12], np.int64), "shape")],
+    )
+    _assert_matches_ort(model, {"X": _rand(5, 3, 4)}, tmp_path)

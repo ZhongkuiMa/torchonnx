@@ -533,24 +533,25 @@ class TestTypeMappingOperations:
         layer = model_ir.layers[0]
 
         args = extract_operation_args(layer.node, model_ir.initializers, layer.onnx_op_type)
-        assert isinstance(args, dict)
+        # The target shape is an input, not an argument; allowzero=0 is the default.
+        assert args == {}
 
     @pytest.mark.parametrize(
-        ("op_type", "attrs", "match"),
+        ("op_type", "attrs", "expected"),
         [
-            pytest.param("Shape", {"end": -1}, "end=-1", id="shape_end"),
-            pytest.param("Shape", {"start": 1}, "start=1", id="shape_start"),
-            pytest.param("Reshape", {"allowzero": 1}, "allowzero=1", id="reshape_allowzero"),
+            pytest.param("Shape", {}, {}, id="shape_full"),
+            pytest.param("Shape", {"end": -1}, {"end": -1}, id="shape_end"),
+            pytest.param("Shape", {"start": 1}, {"start": 1}, id="shape_start"),
+            pytest.param("Reshape", {"allowzero": 1}, {"allowzero": 1}, id="reshape_allowzero"),
         ],
     )
-    def test_unexpressible_attributes_are_rejected(self, op_type, attrs, match):
-        """Attributes the generated call drops must fail instead of vanishing."""
+    def test_shape_and_reshape_attributes_become_arguments(self, op_type, attrs, expected):
+        """Shape bounds and Reshape allowzero reach the code generator."""
         node = onnx.helper.make_node(
             op_type, ["X", "S"][: 2 if op_type == "Reshape" else 1], ["Y"], **attrs
         )
 
-        with pytest.raises(ValueError, match=match):
-            extract_operation_args(node, {}, op_type)
+        assert extract_operation_args(node, {}, op_type) == expected
 
     def test_extract_concat_args(self, concat_model):
         """Extract axis argument from Concat operation."""

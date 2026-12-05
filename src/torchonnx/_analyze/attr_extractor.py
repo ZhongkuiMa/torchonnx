@@ -319,8 +319,8 @@ def _get_attrs_reduce(op_name: str) -> Callable:
 def _get_attrs_reshape(node: NodeProto, initializers: dict[str, TensorProto]) -> dict[str, Any]:
     """Extract Reshape operator attributes."""
     attrs = _scan_attrs({"allowzero": 0}, node.attribute)
-    if attrs["allowzero"] != 0:
-        raise ValueError(f"Reshape with allowzero={attrs['allowzero']} is not supported")
+    if attrs["allowzero"] not in (0, 1):
+        raise ValueError(f"Reshape allowzero must be 0 or 1, got {attrs['allowzero']}")
     return attrs
 
 
@@ -363,15 +363,10 @@ def _get_attrs_scatternd(node: NodeProto, initializers: dict[str, TensorProto]) 
 def _get_attrs_shape(node: NodeProto, initializers: dict[str, TensorProto]) -> dict[str, Any]:
     """Extract Shape operator attributes.
 
-    Only the full shape is supported. ``end`` defaults to ``None`` (absent);
-    an explicit ``end=-1`` drops the last dimension and is rejected.
+    ``end`` defaults to ``None`` (absent, through the last axis); an explicit
+    ``end=-1`` drops the last dimension.
     """
-    attrs = _scan_attrs({"end": None, "start": 0}, node.attribute)
-    if attrs["end"] is not None:
-        raise ValueError(f"Shape with end={attrs['end']} is not supported")
-    if attrs["start"] != 0:
-        raise ValueError(f"Shape with start={attrs['start']} is not supported")
-    return attrs
+    return _scan_attrs({"end": None, "start": 0}, node.attribute)
 
 
 def _get_attrs_transpose(node: NodeProto, initializers: dict[str, TensorProto]) -> dict[str, Any]:

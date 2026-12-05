@@ -166,9 +166,9 @@ class TestValidationErrors:
         with pytest.raises(ValueError, match=match_str):
             extract_onnx_attrs(node, {})
 
-    def test_reshape_allowzero_not_zero_raises(self):
-        """Test Reshape with allowzero != 0 raises error."""
-        node = onnx_helper.make_node("Reshape", inputs=["X", "shape"], outputs=["Y"], allowzero=1)
+    def test_reshape_allowzero_outside_zero_one_raises(self):
+        """Reshape allowzero is a boolean flag."""
+        node = onnx_helper.make_node("Reshape", inputs=["X", "shape"], outputs=["Y"], allowzero=2)
         with pytest.raises(ValueError, match="allowzero"):
             extract_onnx_attrs(node, {})
 
@@ -180,28 +180,20 @@ class TestValidationErrors:
         with pytest.raises(ValueError, match="reduction"):
             extract_onnx_attrs(node, {})
 
-    def test_shape_end_not_negative_one_raises(self):
-        """Test Shape with end != -1 raises error."""
-        node = onnx_helper.make_node("Shape", inputs=["X"], outputs=["Y"], end=5)
-        with pytest.raises(ValueError, match="end"):
-            extract_onnx_attrs(node, {})
-
-    def test_shape_explicit_end_negative_one_raises(self):
+    def test_shape_explicit_end_negative_one_is_kept(self):
         """An explicit end=-1 drops the last dimension, unlike an absent end."""
         node = onnx_helper.make_node("Shape", inputs=["X"], outputs=["Y"], end=-1)
-        with pytest.raises(ValueError, match="end=-1"):
-            extract_onnx_attrs(node, {})
+        assert extract_onnx_attrs(node, {}) == {"end": -1, "start": 0}
 
     def test_shape_without_end_is_full_shape(self):
         """An absent end is reported as None, the full-shape default."""
         node = onnx_helper.make_node("Shape", inputs=["X"], outputs=["Y"])
         assert extract_onnx_attrs(node, {}) == {"end": None, "start": 0}
 
-    def test_shape_start_not_zero_raises(self):
-        """Test Shape with start != 0 raises error."""
+    def test_shape_start_is_kept(self):
+        """Shape start is extracted for the generated slice."""
         node = onnx_helper.make_node("Shape", inputs=["X"], outputs=["Y"], start=1)
-        with pytest.raises(ValueError, match="start"):
-            extract_onnx_attrs(node, {})
+        assert extract_onnx_attrs(node, {}) == {"end": None, "start": 1}
 
 
 class TestRequiredAttributes:

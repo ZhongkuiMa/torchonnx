@@ -327,15 +327,21 @@ def _extract_layer_normalization_args(
     return {"axis": attrs.get("axis", -1), "epsilon": attrs.get("epsilon", 1e-5)}
 
 
-def _validated_no_args(node: NodeProto, initializers: dict[str, TensorProto]) -> dict[str, Any]:
-    """Validate attributes the generated call cannot express, then pass none.
+def _extract_shape_args(node: NodeProto, initializers: dict[str, TensorProto]) -> dict[str, Any]:
+    """Return the non-default Shape ``start`` / ``end`` slice bounds."""
+    attrs = extract_onnx_attrs(node, initializers)
+    args: dict[str, Any] = {}
+    if attrs["start"] != 0:
+        args["start"] = int(attrs["start"])
+    if attrs["end"] is not None:
+        args["end"] = int(attrs["end"])
+    return args
 
-    Shape ``start``/``end`` and Reshape ``allowzero`` change the result but
-    have no functional argument, so unsupported values must be rejected
-    here rather than silently dropped.
-    """
-    extract_onnx_attrs(node, initializers)
-    return {}
+
+def _extract_reshape_args(node: NodeProto, initializers: dict[str, TensorProto]) -> dict[str, Any]:
+    """Return ``allowzero`` when set (a target 0 is then a literal zero dim)."""
+    allowzero = extract_onnx_attrs(node, initializers)["allowzero"]
+    return {"allowzero": 1} if allowzero else {}
 
 
 # Dispatch dictionary for operation argument extraction
@@ -344,13 +350,13 @@ _OPERATION_ARGS_EXTRACTORS: dict[str, Any] = {
     "Flatten": lambda node, initializers: {
         "axis": extract_onnx_attrs(node, initializers).get("axis", 1)
     },
-    "Reshape": _validated_no_args,
+    "Reshape": _extract_reshape_args,
     "Transpose": lambda node, initializers: {
         "perm": extract_onnx_attrs(node, initializers).get("perm", [])
     },
     "Squeeze": _extract_squeeze_unsqueeze_args,
     "Unsqueeze": _extract_squeeze_unsqueeze_args,
-    "Shape": _validated_no_args,
+    "Shape": _extract_shape_args,
     "Gather": lambda node, initializers: {
         "axis": extract_onnx_attrs(node, initializers).get("axis", 0)
     },
