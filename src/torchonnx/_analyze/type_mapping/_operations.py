@@ -135,6 +135,14 @@ def convert_to_operation(layer_type: str) -> str:
     return ONNX_TO_PYTORCH_OPERATIONS[layer_type]
 
 
+_ONNX_TO_TORCH_PAD_MODE = {
+    "constant": "constant",
+    "reflect": "reflect",
+    "edge": "replicate",
+    "wrap": "circular",
+}
+
+
 def _extract_pad_args(node: NodeProto, initializers: dict[str, TensorProto]) -> dict[str, Any]:
     """Extract arguments for Pad operation.
 
@@ -152,7 +160,10 @@ def _extract_pad_args(node: NodeProto, initializers: dict[str, TensorProto]) -> 
         pads_array = numpy_helper.to_array(initializers[node.input[1]])
         pads = pads_array.tolist()
 
-    return {"pad": pads, "mode": mode, "value": value}
+    torch_mode = _ONNX_TO_TORCH_PAD_MODE.get(mode)
+    if torch_mode is None:
+        raise ValueError(f"Pad mode {mode!r} is not supported")
+    return {"pad": pads, "mode": torch_mode, "value": value}
 
 
 def _extract_squeeze_unsqueeze_args(

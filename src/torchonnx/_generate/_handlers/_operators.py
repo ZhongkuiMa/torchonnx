@@ -7,6 +7,8 @@ Generate code like: x2 = x0 + x1, x3 = x1 @ x2, etc.
 __docformat__ = "restructuredtext"
 __all__ = ["register_operator_handlers"]
 
+import torch
+
 from torchonnx._analyze import (
     AbsentInputInfo,
     ConstantInfo,
@@ -138,6 +140,23 @@ def _handle_mul(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -> s
     return f"{output} = {input1} * {input2}"
 
 
+def _is_integer_constant(inp) -> bool:
+    """Whether ``inp`` is a constant or parameter with an integer dtype."""
+    data = getattr(inp, "data", None)
+    return (
+        isinstance(inp, (ConstantInfo, ParameterInfo))
+        and data is not None
+        and not data.dtype.is_floating_point
+        and not data.dtype.is_complex
+        and data.dtype != torch.bool
+    )
+
+
+def _is_scalar_literal(inp) -> bool:
+    """Whether ``_get_input_code_name`` renders ``inp`` as a scalar literal."""
+    return isinstance(inp, ConstantInfo) and inp.data.numel() == 1
+
+
 def _handle_div(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -> str:
     """Handle Div operator.
 
@@ -156,7 +175,13 @@ def _handle_div(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -> s
         layer.inputs[1], use_literal_for_scalar=True, use_literal_for_small_vector=False
     )
     output = layer.outputs[0].code_name
-    return f"{output} = {input1} / {input2}"
+    if not any(_is_integer_constant(inp) for inp in layer.inputs[:2]):
+        return f"{output} = {input1} / {input2}"
+    # ONNX Div shares one element type across its operands, so an integer
+    # constant makes it an integer division, which truncates toward zero.
+    if _is_scalar_literal(layer.inputs[0]):
+        input1 = f"torch.full_like({input2}, {input1})"
+    return f'{output} = torch.div({input1}, {input2}, rounding_mode="trunc")'
 
 
 def _handle_matmul(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -> str:

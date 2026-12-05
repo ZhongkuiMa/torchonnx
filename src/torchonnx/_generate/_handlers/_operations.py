@@ -249,10 +249,14 @@ def _handle_pad(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -> s
         pytorch_pads = _convert_onnx_pads_to_torch(
             [int(pad) for pad in pads_data], axes, input_rank
         )
+        if mode != "'constant'":
+            pytorch_pads = _trim_non_constant_pads(pytorch_pads, input_rank, mode)
         pads_str = str(pytorch_pads)
     else:
         # Runtime pads - need dynamic conversion
         assert pads_code is not None
+        if mode != "'constant'":
+            raise ValueError(f"Pad mode {mode} needs constant pads")
         if axes is None:
             pads_str = (
                 f"(lambda p: [v for pair in zip(p[:len(p)//2][::-1], "
@@ -289,6 +293,32 @@ def _handle_pad(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -> s
 
     args_str = ", ".join(args_parts)
     return f"{output} = F.pad({args_str})"
+
+
+def _trim_non_constant_pads(pads: list[int], input_rank: int | None, mode: str) -> list[int]:
+    """Drop leading-axis zero pairs that torch's non-constant F.pad rejects.
+
+    ``pads`` is in torch order (last axis first). Reflect / replicate /
+    circular padding pads the trailing ``rank - 2`` axes (or ``rank - 1``
+    for an unbatched input), at most three, and never crops; torch reads
+    the padded rank from ``len(pads)``.
+    """
+    pads = list(pads)
+    while len(pads) >= 2 and pads[-2:] == [0, 0]:
+        pads = pads[:-2]
+    if any(pad < 0 for pad in pads):
+        raise ValueError(f"Pad mode {mode} with negative pads is not supported")
+    if input_rank is None:
+        return pads
+    if len(pads) // 2 > min(input_rank - 1, 3):
+        raise ValueError(f"Pad mode {mode} cannot pad {len(pads) // 2} of {input_rank} axes")
+    # torch infers the padded rank from len(pads): pad up to the batched form.
+    batched_pairs = input_rank - 2
+    if len(pads) // 2 < batched_pairs:
+        if batched_pairs > 3:
+            raise ValueError(f"Pad mode {mode} is not supported on a rank-{input_rank} input")
+        pads += [0, 0] * (batched_pairs - len(pads) // 2)
+    return pads
 
 
 def _format_bound_arg(bound_name: str, bound_input, both_bounds_constant: bool) -> str | None:

@@ -199,3 +199,45 @@ def test_runtime_slice_matches_onnx(starts, ends, axes, steps, tmp_path):
     with torch.no_grad():
         actual = net(*[torch.from_numpy(v) for v in feeds.values()])
     np.testing.assert_array_equal(actual.numpy(), expected)
+
+
+@pytest.mark.parametrize("mode", ["constant", "reflect", "edge", "wrap"])
+@pytest.mark.parametrize("pads", [[0, 0, 1, 2, 0, 0, 2, 1], [0, 0, 0, 1, 0, 0, 0, 2]])
+def test_pad_modes_match_onnx(mode, pads, tmp_path):
+    """ONNX edge/wrap map to torch replicate/circular on the spatial axes."""
+    node = helper.make_node("Pad", ["X", "pads"], ["Y"], mode=mode)
+    model = _model(
+        [node],
+        [_value("X", [1, 2, 5, 5])],
+        [_value("Y", None)],
+        [numpy_helper.from_array(np.array(pads, np.int64), "pads")],
+    )
+    _assert_matches_ort(model, {"X": _rand(1, 2, 5, 5)}, tmp_path)
+
+
+def test_pad_reflect_on_channel_axis_is_rejected(tmp_path):
+    """Reflect padding of a 4-D batch axis is refused at conversion."""
+    node = helper.make_node("Pad", ["X", "pads"], ["Y"], mode="reflect")
+    model = _model(
+        [node],
+        [_value("X", [2, 2, 5, 5])],
+        [_value("Y", None)],
+        [numpy_helper.from_array(np.array([1, 0, 0, 0, 1, 0, 0, 0], np.int64), "pads")],
+    )
+    with pytest.raises(RuntimeError, match="cannot pad"):
+        _assert_matches_ort(model, {"X": _rand(2, 2, 5, 5)}, tmp_path)
+
+
+@pytest.mark.parametrize("constant_first", [False, True])
+def test_integer_div_truncates_toward_zero(constant_first, tmp_path):
+    """Integer Div truncates like ONNX instead of returning a float quotient."""
+    names = ["c", "X"] if constant_first else ["X", "c"]
+    node = helper.make_node("Div", names, ["Y"])
+    value = np.array(7 if constant_first else 2, np.int64)
+    model = _model(
+        [node],
+        [_value("X", [4], TensorProto.INT64)],
+        [_value("Y", [4], TensorProto.INT64)],
+        [numpy_helper.from_array(value, "c")],
+    )
+    _assert_matches_ort(model, {"X": np.array([7, -7, 3, -2], np.int64)}, tmp_path)
