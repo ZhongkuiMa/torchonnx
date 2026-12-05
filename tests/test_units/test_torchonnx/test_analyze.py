@@ -535,6 +535,23 @@ class TestTypeMappingOperations:
         args = extract_operation_args(layer.node, model_ir.initializers, layer.onnx_op_type)
         assert isinstance(args, dict)
 
+    @pytest.mark.parametrize(
+        ("op_type", "attrs", "match"),
+        [
+            pytest.param("Shape", {"end": -1}, "end=-1", id="shape_end"),
+            pytest.param("Shape", {"start": 1}, "start=1", id="shape_start"),
+            pytest.param("Reshape", {"allowzero": 1}, "allowzero=1", id="reshape_allowzero"),
+        ],
+    )
+    def test_unexpressible_attributes_are_rejected(self, op_type, attrs, match):
+        """Attributes the generated call drops must fail instead of vanishing."""
+        node = onnx.helper.make_node(
+            op_type, ["X", "S"][: 2 if op_type == "Reshape" else 1], ["Y"], **attrs
+        )
+
+        with pytest.raises(ValueError, match=match):
+            extract_operation_args(node, {}, op_type)
+
     def test_extract_concat_args(self, concat_model):
         """Extract axis argument from Concat operation."""
         normalized = load_and_preprocess_onnx_model(concat_model)

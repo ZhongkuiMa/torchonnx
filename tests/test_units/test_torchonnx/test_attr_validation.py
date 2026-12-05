@@ -186,6 +186,17 @@ class TestValidationErrors:
         with pytest.raises(ValueError, match="end"):
             extract_onnx_attrs(node, {})
 
+    def test_shape_explicit_end_negative_one_raises(self):
+        """An explicit end=-1 drops the last dimension, unlike an absent end."""
+        node = onnx_helper.make_node("Shape", inputs=["X"], outputs=["Y"], end=-1)
+        with pytest.raises(ValueError, match="end=-1"):
+            extract_onnx_attrs(node, {})
+
+    def test_shape_without_end_is_full_shape(self):
+        """An absent end is reported as None, the full-shape default."""
+        node = onnx_helper.make_node("Shape", inputs=["X"], outputs=["Y"])
+        assert extract_onnx_attrs(node, {}) == {"end": None, "start": 0}
+
     def test_shape_start_not_zero_raises(self):
         """Test Shape with start != 0 raises error."""
         node = onnx_helper.make_node("Shape", inputs=["X"], outputs=["Y"], start=1)
@@ -303,8 +314,8 @@ class TestValidAttributesExtraction:
         assert attrs["storage_order"] == 0
 
     def test_extract_shape_valid(self):
-        """Test Shape attribute extraction with valid values."""
-        node = onnx_helper.make_node("Shape", inputs=["X"], outputs=["Y"], start=0, end=-1)
+        """An explicit start=0 with no end is the full shape."""
+        node = onnx_helper.make_node("Shape", inputs=["X"], outputs=["Y"], start=0)
         attrs = extract_onnx_attrs(node, {})
         assert attrs["start"] == 0
-        assert attrs["end"] == -1
+        assert attrs["end"] is None

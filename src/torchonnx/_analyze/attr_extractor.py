@@ -344,9 +344,13 @@ def _get_attrs_scatternd(node: NodeProto, initializers: dict[str, TensorProto]) 
 
 
 def _get_attrs_shape(node: NodeProto, initializers: dict[str, TensorProto]) -> dict[str, Any]:
-    """Extract Shape operator attributes."""
-    attrs = _scan_attrs({"end": -1, "start": 0}, node.attribute)
-    if attrs["end"] != -1:
+    """Extract Shape operator attributes.
+
+    Only the full shape is supported. ``end`` defaults to ``None`` (absent);
+    an explicit ``end=-1`` drops the last dimension and is rejected.
+    """
+    attrs = _scan_attrs({"end": None, "start": 0}, node.attribute)
+    if attrs["end"] is not None:
         raise ValueError(f"Shape with end={attrs['end']} is not supported")
     if attrs["start"] != 0:
         raise ValueError(f"Shape with start={attrs['start']} is not supported")

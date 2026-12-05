@@ -316,19 +316,30 @@ def _extract_layer_normalization_args(
     return {"axis": attrs.get("axis", -1), "epsilon": attrs.get("epsilon", 1e-5)}
 
 
+def _validated_no_args(node: NodeProto, initializers: dict[str, TensorProto]) -> dict[str, Any]:
+    """Validate attributes the generated call cannot express, then pass none.
+
+    Shape ``start``/``end`` and Reshape ``allowzero`` change the result but
+    have no functional argument, so unsupported values must be rejected
+    here rather than silently dropped.
+    """
+    extract_onnx_attrs(node, initializers)
+    return {}
+
+
 # Dispatch dictionary for operation argument extraction
 _OPERATION_ARGS_EXTRACTORS: dict[str, Any] = {
     "Pad": _extract_pad_args,
     "Flatten": lambda node, initializers: {
         "axis": extract_onnx_attrs(node, initializers).get("axis", 1)
     },
-    "Reshape": lambda node, initializers: {},
+    "Reshape": _validated_no_args,
     "Transpose": lambda node, initializers: {
         "perm": extract_onnx_attrs(node, initializers).get("perm", [])
     },
     "Squeeze": _extract_squeeze_unsqueeze_args,
     "Unsqueeze": _extract_squeeze_unsqueeze_args,
-    "Shape": lambda node, initializers: {},
+    "Shape": _validated_no_args,
     "Gather": lambda node, initializers: {
         "axis": extract_onnx_attrs(node, initializers).get("axis", 0)
     },
