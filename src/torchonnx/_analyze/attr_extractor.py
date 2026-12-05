@@ -80,6 +80,17 @@ def _infer_kernel_defaults(attrs: dict[str, Any], kernel_shape: tuple[int, ...])
     return attrs
 
 
+def _constant_weight(
+    node: NodeProto, initializers: dict[str, TensorProto], op_name: str
+) -> TensorProto:
+    """Return the constant weight initializer or raise a conversion error."""
+    if len(node.input) < 2 or node.input[1] not in initializers:
+        raise ValueError(
+            f"{op_name} with a runtime weight needs an explicit kernel_shape attribute"
+        )
+    return initializers[node.input[1]]
+
+
 def _validate_auto_pad(auto_pad: str, op_name: str) -> None:
     """
     Validate auto_pad attribute is NOTSET.
@@ -174,7 +185,7 @@ def _get_attrs_conv(node: NodeProto, initializers: dict[str, TensorProto]) -> di
     _validate_auto_pad(attrs["auto_pad"], "Conv")
 
     if attrs["kernel_shape"] is None:
-        weight = initializers[node.input[1]]
+        weight = _constant_weight(node, initializers, "Conv")
         attrs["kernel_shape"] = tuple(weight.dims[2:])
 
     _infer_kernel_defaults(attrs, attrs["kernel_shape"])
@@ -207,7 +218,13 @@ def _get_attrs_convtranspose(
     if not isinstance(attrs["group"], int) or attrs["group"] <= 0:
         raise ValueError(f"ConvTranspose group must be a positive integer, got {attrs['group']!r}")
     _validate_auto_pad(attrs["auto_pad"], "ConvTranspose")
+    if attrs["output_shape"] is not None:
+        # ONNX derives the padding from output_shape and the runtime input
+        # extent, which attribute extraction cannot see.
+        raise ValueError("ConvTranspose output_shape is not supported; use pads/output_padding")
 
+    if len(node.input) < 2 or node.input[1] not in initializers:
+        raise ValueError("ConvTranspose with a runtime weight is not supported")
     weight = initializers[node.input[1]]
     weight_kernel = tuple(weight.dims[2:])
     if attrs["kernel_shape"] is None:

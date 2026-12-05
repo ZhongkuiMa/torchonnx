@@ -96,3 +96,31 @@ def test_gemm_trans_a_with_constant_weight(tmp_path):
         ],
     )
     _assert_matches_ort(model, {"A": _rand(3, 2)}, tmp_path)
+
+
+def test_conv_transpose_output_shape_is_rejected(tmp_path):
+    """ConvTranspose output_shape changes the padding; refuse instead of ignoring it."""
+    node = helper.make_node(
+        "ConvTranspose", ["X", "W"], ["Y"], strides=[2, 2], output_shape=[10, 10]
+    )
+    model = _model(
+        [node],
+        [_value("X", [1, 2, 5, 5])],
+        [_value("Y", [1, 3, 10, 10])],
+        [numpy_helper.from_array(_rand(2, 3, 2, 2), "W")],
+    )
+    with pytest.raises(ValueError, match="output_shape"):
+        _assert_matches_ort(model, {"X": _rand(1, 2, 5, 5)}, tmp_path)
+
+
+@pytest.mark.parametrize("op_type", ["Conv", "ConvTranspose"])
+def test_runtime_conv_weight_without_kernel_shape_is_rejected(op_type, tmp_path):
+    """A runtime conv weight without kernel_shape raises a conversion error."""
+    node = helper.make_node(op_type, ["X", "W"], ["Y"])
+    model = _model(
+        [node],
+        [_value("X", [1, 2, 5, 5]), _value("W", [2, 2, 3, 3])],
+        [_value("Y", [1, 2, None, None])],
+    )
+    with pytest.raises(ValueError, match="runtime weight"):
+        _assert_matches_ort(model, {"X": _rand(1, 2, 5, 5), "W": _rand(2, 2, 3, 3)}, tmp_path)
