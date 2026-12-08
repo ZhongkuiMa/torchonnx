@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "torchonnx"
-version = "2026.11.1"
+version = "2026.12.0"
 description = "ONNX-to-PyTorch model compiler and utilities"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -28,12 +28,12 @@ dependencies = [
 
 [project.optional-dependencies]
 shapeonnx = [
-    "shapeonnx @ git+https://github.com/ZhongkuiMa/shapeonnx.git@121855ae4cb818a960a8bd79f9abf9ffb119af41",
+    "shapeonnx @ git+https://github.com/ZhongkuiMa/shapeonnx.git@v2026.12.0",
 ]
 dev = [
     "build==1.3.0",
     "onnxruntime==1.22.0",
-    "shapeonnx @ git+https://github.com/ZhongkuiMa/shapeonnx.git@121855ae4cb818a960a8bd79f9abf9ffb119af41",
+    "shapeonnx @ git+https://github.com/ZhongkuiMa/shapeonnx.git@v2026.12.0",
     "pytest==9.0.2",
     "pytest-cov==7.1.0",
     "pytest-timeout==2.4.0",
