@@ -24,6 +24,7 @@ __all__ = [
 ]
 
 import inspect
+from annotationlib import Format
 from collections.abc import Callable
 from typing import Any
 
@@ -132,7 +133,7 @@ def _derive_defaults(callable_obj: Callable[..., Any]) -> dict[str, str]:
     :return: Mapping of keyword-name -> formatted default value.
     """
     try:
-        sig = inspect.signature(callable_obj)
+        sig = inspect.signature(callable_obj, annotation_format=Format.STRING)
     except TypeError, ValueError:
         return {}
     return {

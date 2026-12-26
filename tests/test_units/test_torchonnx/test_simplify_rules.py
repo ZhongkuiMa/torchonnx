@@ -14,6 +14,7 @@ from torchonnx._simplify._rules import (
     FUNCTION_DEFAULTS,
     LAYER_DEFAULTS,
     POSITIONAL_ONLY_ARGS,
+    _derive_defaults,
 )
 
 
@@ -93,3 +94,15 @@ class TestPositionalOnlyArgs:
     )
     def test_positional_args(self, layer, expected):
         assert POSITIONAL_ONLY_ARGS[layer] == expected
+
+
+def test_default_discovery_does_not_evaluate_annotations():
+    """Reading layer defaults must not import or evaluate parameter types."""
+
+    def unavailable():
+        raise AssertionError("evaluated annotation")
+
+    def layer(x: unavailable(), /, stride=2, *, bias=True):
+        return x
+
+    assert _derive_defaults(layer) == {"stride": "2", "bias": "True"}
