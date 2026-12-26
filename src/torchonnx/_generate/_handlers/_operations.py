@@ -335,10 +335,7 @@ def _format_bound_arg(bound_name: str, bound_input, both_bounds_constant: bool) 
         return None
 
     if both_bounds_constant and isinstance(bound_input, ConstantInfo):
-        value = bound_input.data.item()
-        if isinstance(value, (int, bool)) or (isinstance(value, float) and value.is_integer()):
-            return f"{bound_name}={int(value)}"
-        return f"{bound_name}={value}"
+        return f"{bound_name}={format_argument(bound_input.data.item())}"
 
     code = _get_input_code_name_selective(bound_input)
     return f"{bound_name}={code}"

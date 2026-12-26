@@ -18,6 +18,7 @@ from torchonnx._analyze import (
 )
 from torchonnx._generate._context import _get_ctx
 from torchonnx._generate._handlers._registry import register_handler
+from torchonnx._generate._utils import format_argument
 
 
 def _get_input_code_name(
@@ -48,15 +49,10 @@ def _get_input_code_name(
 
         if should_use_literal:
             if inp.data.numel() == 1:
-                # Scalar
-                value = inp.data.item()
-                if isinstance(value, (int, bool)) or (
-                    isinstance(value, float) and value.is_integer()
-                ):
-                    return str(int(value))
-                return str(value)
+                # Integer coercion loses signed zero and can overflow on large floats.
+                return format_argument(inp.data.item())
             # Small 1D vector - use torch.tensor([...])
-            values = inp.data.tolist()
+            values = format_argument(inp.data.tolist())
             return f"torch.tensor({values})"
         # Non-literal constant - mark as used
         _get_ctx().mark_constant_used(inp.code_name)
@@ -92,7 +88,9 @@ def _handle_add(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -> s
     # Check if there are arguments (e.g., alpha for scaled add)
     if layer.arguments:
         # Use torch.add with arguments
-        args_str = ", ".join(f"{arg.pytorch_name}={arg.value}" for arg in layer.arguments)
+        args_str = ", ".join(
+            f"{arg.pytorch_name}={format_argument(arg.value)}" for arg in layer.arguments
+        )
         return f"{output} = torch.add({input1}, {input2}, {args_str})"
     # Use simple + operator
     return f"{output} = {input1} + {input2}"

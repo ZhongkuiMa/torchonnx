@@ -11,26 +11,27 @@ __all__ = [
 ]
 
 import keyword
+import math
 from typing import Any
 
 
 def format_argument(value: Any) -> str:
-    """Format argument value as valid Python literal.
+    """Format an argument as a self-contained Python expression.
 
     Handles common types: None, bool, int, float, str, list, tuple.
 
     :param value: Argument value to format.
 
-    :return: Python literal string suitable for code generation
+    :return: Python expression suitable for code generation.
     :raises TypeError: If value type is not supported.
 
     """
     if value is None:
         return "None"
-    # Handle bool before int (bool is subclass of int)
-    if isinstance(value, bool):
-        return str(value)
-    if isinstance(value, (int, float)):
+    if isinstance(value, float) and not math.isfinite(value):
+        # repr and str spell infinities and NaNs as unbound identifiers.
+        return f"float({str(value)!r})"
+    if isinstance(value, (bool, int, float)):
         return str(value)
     if isinstance(value, str):
         return repr(value)

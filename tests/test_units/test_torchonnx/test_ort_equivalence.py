@@ -1,6 +1,6 @@
 """Converted modules reproduce ONNX Runtime on attribute-heavy operators.
 
-Each case builds a one-node ONNX graph, converts it in both vmap modes and
+Each case builds a small ONNX graph, converts it in both vmap modes and
 compares the generated module against ONNX Runtime on the same input.
 """
 
@@ -373,7 +373,20 @@ def test_scalar_gather_out_of_range_index_raises(tmp_path):
         net(torch.from_numpy(_rand(2, 3)))
 
 
-@pytest.mark.parametrize("value", [None, np.int64(2**53 + 1), np.True_])
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        np.int64(2**53 + 1),
+        np.True_,
+        np.float32(-np.inf),
+        np.float32(np.inf),
+        np.float32(np.nan),
+        np.float64(-np.inf),
+        np.float64(np.inf),
+        np.float64(np.nan),
+    ],
+)
 def test_constant_of_shape_preserves_fill_and_dtype(tmp_path, value):
     attrs = {} if value is None else {"value": numpy_helper.from_array(np.array([value]))}
     dtype = TensorProto.FLOAT if value is None else helper.np_dtype_to_tensor_dtype(value.dtype)
@@ -384,6 +397,58 @@ def test_constant_of_shape_preserves_fill_and_dtype(tmp_path, value):
         [numpy_helper.from_array(np.array([2, 3], dtype=np.int64), "size")],
     )
     _assert_matches_ort(model, {"X": _rand(1)}, tmp_path, exact=True)
+
+
+def test_negative_infinity_mask_preserves_softmax_probabilities(tmp_path):
+    fill = numpy_helper.from_array(np.array([-np.inf], dtype=np.float32))
+    model = _model(
+        [
+            helper.make_node("ConstantOfShape", ["size"], ["fill"], value=fill),
+            helper.make_node("Where", ["mask", "X", "fill"], ["scores"]),
+            helper.make_node("Softmax", ["scores"], ["Y"], axis=-1),
+        ],
+        [_value("X", [1, 10])],
+        [_value("Y", [1, 10])],
+        [
+            numpy_helper.from_array(np.array([1, 10], dtype=np.int64), "size"),
+            numpy_helper.from_array(np.array([[True, False] * 5]), "mask"),
+        ],
+    )
+    _assert_matches_ort(model, {"X": np.zeros((1, 10), np.float32)}, tmp_path, exact=True)
+
+
+@pytest.mark.parametrize("value", [-np.inf, np.inf, np.nan, np.finfo(np.float32).max])
+def test_float_scalar_initializer_preserves_arithmetic(tmp_path, value):
+    model = _model(
+        [helper.make_node("Add", ["X", "bias"], ["Y"])],
+        [_value("X", [2])],
+        [_value("Y", [2])],
+        [numpy_helper.from_array(np.array(value, np.float32), "bias")],
+    )
+    _assert_matches_ort(model, {"X": _rand(2)}, tmp_path, exact=True)
+
+
+def test_negative_zero_divisor_preserves_the_sign_of_infinities(tmp_path):
+    model = _model(
+        [helper.make_node("Div", ["X", "denominator"], ["Y"])],
+        [_value("X", [2])],
+        [_value("Y", [2])],
+        [numpy_helper.from_array(np.array(-0.0, np.float32), "denominator")],
+    )
+    _assert_matches_ort(model, {"X": np.array([1.0, -1.0], np.float32)}, tmp_path, exact=True)
+
+
+def test_clip_accepts_infinite_scalar_limits(tmp_path):
+    model = _model(
+        [helper.make_node("Clip", ["X", "low", "high"], ["Y"])],
+        [_value("X", [2])],
+        [_value("Y", [2])],
+        [
+            numpy_helper.from_array(np.array(-np.inf, np.float32), "low"),
+            numpy_helper.from_array(np.array(np.inf, np.float32), "high"),
+        ],
+    )
+    _assert_matches_ort(model, {"X": _rand(2)}, tmp_path, exact=True)
 
 
 @pytest.mark.parametrize("dynamic", [False, True])
