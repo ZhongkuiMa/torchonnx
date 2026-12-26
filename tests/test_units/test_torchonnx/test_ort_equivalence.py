@@ -84,6 +84,8 @@ def _rand(*shape: int, seed: int = 0) -> np.ndarray:
         ({"transB": 1}, [4, 3]),
         ({"transB": 1, "alpha": 0.5, "beta": 2.0}, [4, 3]),
         ({"alpha": -1.5}, [3, 4]),
+        ({"alpha": float("inf")}, [3, 4]),
+        ({"beta": float("nan")}, [3, 4]),
     ],
 )
 def test_gemm_with_runtime_weight(attrs, b_shape, tmp_path):

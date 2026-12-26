@@ -1155,9 +1155,9 @@ def _handle_linear(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -
     rhs = f"{weight}.transpose(-2, -1)" if trans_b else weight
     expression = f"torch.matmul({lhs}, {rhs})"
     if alpha != 1.0:
-        expression = f"{alpha!r} * {expression}"
+        expression = f"{format_argument(alpha)} * {expression}"
     if bias is not None and beta != 0.0:
-        expression += f" + {bias}" if beta == 1.0 else f" + {beta!r} * {bias}"
+        expression += f" + {bias}" if beta == 1.0 else f" + {format_argument(beta)} * {bias}"
     return f"{output} = {expression}"
 
 
