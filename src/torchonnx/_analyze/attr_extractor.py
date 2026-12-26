@@ -6,6 +6,7 @@ __all__ = ["extract_onnx_attrs"]
 from collections.abc import Callable
 from typing import Any
 
+import numpy as np
 import onnx
 from onnx import NodeProto, TensorProto
 
@@ -246,9 +247,9 @@ def _get_attrs_constantofshape(
     node: NodeProto, initializers: dict[str, TensorProto]
 ) -> dict[str, Any]:
     """Extract ConstantOfShape operator attributes."""
-    attrs = _scan_attrs({"value": None}, node.attribute)
-    if attrs["value"] is None:
-        raise ValueError("ConstantOfShape value is required")
+    attrs = _scan_attrs({"value": np.zeros(1, dtype=np.float32)}, node.attribute)
+    if not isinstance(attrs["value"], np.ndarray) or attrs["value"].size != 1:
+        raise ValueError("ConstantOfShape value must be a tensor with one element")
     return attrs
 
 

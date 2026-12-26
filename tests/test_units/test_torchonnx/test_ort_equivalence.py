@@ -38,7 +38,9 @@ def _model(nodes, inputs, outputs, initializers=(), opset: int = 20) -> onnx.Mod
     return model
 
 
-def _assert_matches_ort(model: onnx.ModelProto, feeds: dict[str, np.ndarray], tmp_path) -> None:
+def _assert_matches_ort(
+    model: onnx.ModelProto, feeds: dict[str, np.ndarray], tmp_path, *, exact: bool = False
+) -> None:
     path = tmp_path / "case.onnx"
     onnx.save(model, path)
     expected = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"]).run(None, feeds)
@@ -61,7 +63,10 @@ def _assert_matches_ort(model: onnx.ModelProto, feeds: dict[str, np.ndarray], tm
         if not isinstance(actual, (tuple, list)):
             actual = [actual]
         for want, got in zip(expected, actual, strict=True):
-            np.testing.assert_allclose(got.numpy(), want, rtol=1e-5, atol=1e-5)
+            if exact:
+                np.testing.assert_array_equal(got.numpy(), want, strict=True)
+            else:
+                np.testing.assert_allclose(got.numpy(), want, rtol=1e-5, atol=1e-5)
 
 
 def _rand(*shape: int, seed: int = 0) -> np.ndarray:
@@ -362,3 +367,39 @@ def test_scalar_gather_out_of_range_index_raises(tmp_path):
     net.load_state_dict(torch.load(result.state_dict_path))
     with pytest.raises(IndexError), torch.no_grad():
         net(torch.from_numpy(_rand(2, 3)))
+
+
+@pytest.mark.parametrize("value", [None, np.int64(2**53 + 1), np.True_])
+def test_constant_of_shape_preserves_fill_and_dtype(tmp_path, value):
+    attrs = {} if value is None else {"value": numpy_helper.from_array(np.array([value]))}
+    dtype = TensorProto.FLOAT if value is None else helper.np_dtype_to_tensor_dtype(value.dtype)
+    model = _model(
+        [helper.make_node("ConstantOfShape", ["size"], ["Y"], **attrs)],
+        [_value("X", [1])],
+        [_value("Y", [2, 3], dtype)],
+        [numpy_helper.from_array(np.array([2, 3], dtype=np.int64), "size")],
+    )
+    _assert_matches_ort(model, {"X": _rand(1)}, tmp_path, exact=True)
+
+
+@pytest.mark.parametrize("dynamic", [False, True])
+@pytest.mark.parametrize("dtype", [np.int32, np.int64, np.float32, np.float64])
+def test_integral_range_values_keep_input_dtype(tmp_path, dynamic, dtype):
+    elem_type = helper.np_dtype_to_tensor_dtype(np.dtype(dtype))
+    values = {
+        "start": np.array(0, dtype=dtype),
+        "limit": np.array(3, dtype=dtype),
+        "step": np.array(1, dtype=dtype),
+    }
+    feeds = {"limit": values["limit"]} if dynamic else {"X": _rand(1)}
+    inputs = [_value("limit", [], elem_type)] if dynamic else [_value("X", [1])]
+    constants = [
+        numpy_helper.from_array(value, name) for name, value in values.items() if name not in feeds
+    ]
+    model = _model(
+        [helper.make_node("Range", list(values), ["Y"])],
+        inputs,
+        [_value("Y", [3], elem_type)],
+        constants,
+    )
+    _assert_matches_ort(model, feeds, tmp_path, exact=True)

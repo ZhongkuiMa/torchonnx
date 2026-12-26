@@ -27,12 +27,12 @@ dependencies = [
 
 [project.optional-dependencies]
 shapeonnx = [
-    "shapeonnx @ git+https://github.com/ZhongkuiMa/shapeonnx.git@0329754bfa034d908155b3852b8895255c85554e",
+    "shapeonnx @ git+https://github.com/ZhongkuiMa/shapeonnx.git@1e603106ff8ba37af66ad688cd590a88632c1062",
 ]
 dev = [
     "build==1.6.1",
     "onnxruntime==1.32.0",
-    "shapeonnx @ git+https://github.com/ZhongkuiMa/shapeonnx.git@0329754bfa034d908155b3852b8895255c85554e",
+    "shapeonnx @ git+https://github.com/ZhongkuiMa/shapeonnx.git@1e603106ff8ba37af66ad688cd590a88632c1062",
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
     "pytest-timeout==2.4.0",

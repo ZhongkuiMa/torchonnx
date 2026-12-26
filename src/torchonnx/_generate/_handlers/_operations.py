@@ -522,14 +522,15 @@ def _handle_constant_of_shape(layer: SemanticLayerIR, layer_name_mapping: dict[s
                 "bool": "torch.bool",
                 "bfloat16": "torch.bfloat16",
             }
-            if dtype_name in dtype_map:
-                dtype_str = f", dtype={dtype_map[dtype_name]}"
-            # Extract scalar value from array
-            value = format_argument(float(val.flatten()[0]))
+            if dtype_name not in dtype_map:
+                raise ValueError(f"Unsupported ConstantOfShape dtype: {dtype_name}")
+            dtype_str = f", dtype={dtype_map[dtype_name]}"
+            value = format_argument(val.item())
         else:
             value = format_argument(val)
     else:
         value = "0.0"
+        dtype_str = ", dtype=torch.float32"
 
     # Process shape input
     shape_input = layer.inputs[0]
@@ -564,40 +565,27 @@ def _handle_arange(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -
     """
     output = layer.outputs[0].code_name
 
-    # Extract literal values for constants (don't mark as used)
     args = []
-    has_runtime_value = False
     runtime_arg = None
-
     for inp in layer.inputs:
         if isinstance(inp, ConstantInfo):
-            # Use literal value directly (don't mark as used)
-            value = inp.data.item()
-            # Format as int or float appropriately
-            if isinstance(value, (int, bool)) or (isinstance(value, float) and value.is_integer()):
-                args.append(str(int(value)))
-            else:
-                args.append(str(value))
+            args.append(format_argument(inp.data.item()))
         else:
-            # Runtime value (mark as used if parameter)
             runtime_arg = _get_input_code_name_selective(inp)
             assert runtime_arg is not None
             args.append(runtime_arg)
-            has_runtime_value = True
 
-    # Add device parameter: use runtime value's device if available, else first input's device
-    if has_runtime_value and runtime_arg:
-        device_expr = f", device={runtime_arg}.device"
+    # Range inputs share a dtype. Even integral floating literals need it explicitly.
+    if runtime_arg is not None:
+        device = f"{runtime_arg}.device"
+        dtype = f"{runtime_arg}.dtype"
     else:
         ctx = _get_ctx()
-        device_name = f"{ctx.first_input_name}.device" if ctx.first_input_name else "'cpu'"
-        device_expr = f", device={device_name}"
-
-    if len(args) >= 3:
-        return f"{output} = torch.arange({args[0]}, {args[1]}, {args[2]}{device_expr})"
-    if len(args) == 2:
-        return f"{output} = torch.arange({args[0]}, {args[1]}{device_expr})"
-    return f"{output} = torch.arange({args[0]}{device_expr})"
+        device = f"{ctx.first_input_name}.device" if ctx.first_input_name else "'cpu'"
+        first = layer.inputs[0]
+        assert isinstance(first, ConstantInfo)
+        dtype = str(first.dtype)
+    return f"{output} = torch.arange({', '.join(args)}, dtype={dtype}, device={device})"
 
 
 def _as_list(values) -> list:

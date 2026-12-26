@@ -17,7 +17,6 @@ __all__ = [
 
 from typing import Any
 
-import numpy as np
 from onnx import NodeProto, TensorProto, numpy_helper
 
 from torchonnx._analyze.attr_extractor import extract_onnx_attrs
@@ -187,18 +186,8 @@ def _extract_constant_of_shape_args(
     node: NodeProto, initializers: dict[str, TensorProto]
 ) -> dict[str, Any]:
     """Extract arguments for ConstantOfShape operation."""
-    attrs = extract_onnx_attrs(node, initializers)
-    value = attrs.get("value")
-    if value is not None:
-        # Keep the numpy array to preserve dtype information
-        # The codegen phase will extract the scalar value and dtype
-        if isinstance(value, np.ndarray):
-            return {"value": value}
-        # Fallback for TensorProto
-        value_array = numpy_helper.to_array(value)
-        return {"value": value_array}
-    # Return 0-dimensional array to preserve type information
-    return {"value": np.array([0.0])}
+    # Keep the array until code generation so dtype and integer precision survive.
+    return {"value": extract_onnx_attrs(node, initializers)["value"]}
 
 
 def _simplify_homogeneous_values(

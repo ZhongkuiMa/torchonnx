@@ -114,10 +114,15 @@ class TestValidationErrors:
         with pytest.raises(ValueError, match="to"):
             extract_onnx_attrs(node, {})
 
-    def test_constantofshape_missing_value_raises(self):
-        """Test ConstantOfShape without value raises error."""
-        node = onnx_helper.make_node("ConstantOfShape", inputs=["shape"], outputs=["Y"])
-        with pytest.raises(ValueError, match="value"):
+    def test_constantofshape_defaults_to_float32_zero(self):
+        node = onnx_helper.make_node("ConstantOfShape", ["shape"], ["Y"])
+        fill = extract_onnx_attrs(node, {})["value"]
+        np.testing.assert_array_equal(fill, np.zeros(1, np.float32), strict=True)
+
+    def test_constantofshape_requires_single_element_fill(self):
+        fill = onnx.numpy_helper.from_array(np.array([42, 43]))
+        node = onnx_helper.make_node("ConstantOfShape", ["shape"], ["Y"], value=fill)
+        with pytest.raises(ValueError, match="one element"):
             extract_onnx_attrs(node, {})
 
     def test_convtranspose_preserves_positive_group(self):
