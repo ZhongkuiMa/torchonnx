@@ -387,13 +387,30 @@ def test_constant_of_shape_preserves_fill_and_dtype(tmp_path, value):
 
 
 @pytest.mark.parametrize("dynamic", [False, True])
-@pytest.mark.parametrize("dtype", [np.int32, np.int64, np.float32, np.float64])
-def test_integral_range_values_keep_input_dtype(tmp_path, dynamic, dtype):
+@pytest.mark.parametrize(
+    ("dtype", "start", "limit", "step", "size"),
+    [
+        (np.int32, 0, 3, 1, 3),
+        (np.int64, 2**53 + 1, 2**53 + 5, 1, 4),
+        (np.float32, 0, 3, 1, 3),
+        (np.float64, 0, 3, 1, 3),
+        (np.int64, 3, 1, 1, 0),
+        (np.int32, 0, 3, -1, 0),
+        (np.float32, 3, 1, 1, 0),
+        (np.float64, 0, 3, -1, 0),
+        (np.float32, 10, 11, 0.1, 10),
+        (np.float64, 11, 10, -0.1, 10),
+        (np.float32, 0, 0.3, 0.1, 4),
+    ],
+)
+def test_range_preserves_dtype_length_and_accumulation(
+    tmp_path, dynamic, dtype, start, limit, step, size
+):
     elem_type = helper.np_dtype_to_tensor_dtype(np.dtype(dtype))
     values = {
-        "start": np.array(0, dtype=dtype),
-        "limit": np.array(3, dtype=dtype),
-        "step": np.array(1, dtype=dtype),
+        "start": np.array(start, dtype=dtype),
+        "limit": np.array(limit, dtype=dtype),
+        "step": np.array(step, dtype=dtype),
     }
     feeds = {"limit": values["limit"]} if dynamic else {"X": _rand(1)}
     inputs = [_value("limit", [], elem_type)] if dynamic else [_value("X", [1])]
@@ -403,7 +420,7 @@ def test_integral_range_values_keep_input_dtype(tmp_path, dynamic, dtype):
     model = _model(
         [helper.make_node("Range", list(values), ["Y"])],
         inputs,
-        [_value("Y", [3], elem_type)],
+        [_value("Y", [size], elem_type)],
         constants,
     )
     _assert_matches_ort(model, feeds, tmp_path, exact=True)

@@ -280,6 +280,8 @@ def _get_helper_needs_from_ir(
         if layer.onnx_op_type == "Slice":
             if _check_slice_needs_helper(layer, producer_map, vmap_mode, ctx):
                 ctx.needs_dynamic_slice = True
+        elif layer.onnx_op_type == "Range":
+            ctx.needs_range = True
         elif layer.onnx_op_type == "ScatterND":
             ctx.needs_scatter_nd = True
         elif layer.onnx_op_type == "Expand" and _check_expand_needs_helper(layer):
@@ -585,6 +587,9 @@ def _generate_imports(semantic_ir: SemanticModelIR) -> str:
         "import torch.nn as nn",
     ]
 
+    if any(layer.onnx_op_type == "Range" for layer in semantic_ir.layers):
+        imports.append("import numpy as np")
+
     # Check if F.* operations are used
     needs_functional = any(layer.pytorch_type.startswith("F.") for layer in semantic_ir.layers)
 
@@ -617,6 +622,9 @@ def _generate_helpers_from_context(ctx: ForwardGenContext, vmap_mode: bool = Tru
     if ctx.needs_dynamic_expand:
         helpers.append(EXPAND_VMAP_HELPER if vmap_mode else EXPAND_HELPER)
 
+    if ctx.needs_range:
+        helpers.append(RANGE_HELPER)
+
     if ctx.needs_linear_quantization:
         helpers.append(LINEAR_QUANTIZATION_HELPERS)
 
@@ -637,6 +645,7 @@ DYNAMIC_SLICE_HELPER = _helper_source(_standard.dynamic_slice)
 
 SCATTER_ND_HELPER = _helper_source(_standard.scatter_nd)
 EXPAND_HELPER = _helper_source(_standard.dynamic_expand)
+RANGE_HELPER = _helper_source(_standard.onnx_arange)
 LINEAR_QUANTIZATION_HELPERS = "\n\n".join(
     (
         _helper_source(_standard.quantize_linear),

@@ -560,7 +560,7 @@ def _handle_arange(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -
     """Handle Range/arange operation.
 
         Uses literals for constant arguments to avoid buffer initialization.
-        Creates arange on the same device as the model.
+        Return the range on the same device as the model.
 
     :param layer: Semantic layer IR.
     :param layer_name_mapping: Mapping from ONNX layer name to clean Python name.
@@ -589,7 +589,7 @@ def _handle_arange(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -
         first = layer.inputs[0]
         assert isinstance(first, ConstantInfo)
         dtype = str(first.dtype)
-    return f"{output} = torch.arange({', '.join(args)}, dtype={dtype}, device={device})"
+    return f"{output} = onnx_arange({', '.join(args)}, dtype={dtype}, device={device})"
 
 
 def _as_list(values) -> list:

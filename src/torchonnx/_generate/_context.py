@@ -45,6 +45,7 @@ class ForwardGenContext:
         self.needs_dynamic_slice: bool = False
         self.needs_scatter_nd: bool = False
         self.needs_dynamic_expand: bool = False
+        self.needs_range: bool = False
         self.needs_linear_quantization: bool = False
         self.needs_bias_gelu: bool = False
         self.needs_layer_normalization: bool = False

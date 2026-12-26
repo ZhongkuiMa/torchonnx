@@ -12,11 +12,35 @@ __all__ = [
     "dynamic_expand",
     "dynamic_slice",
     "layer_normalization",
+    "onnx_arange",
     "quantize_linear",
     "scatter_nd",
 ]
 
+import numpy as np
 import torch
+
+
+def onnx_arange(start, limit, delta, *, dtype, device):
+    """Match ONNX Range length and per-step rounding for scalar inputs."""
+    if not dtype.is_floating_point:
+        if (delta > 0 and start >= limit) or (delta < 0 and start <= limit):
+            return torch.empty(0, dtype=dtype, device=device)
+        return torch.arange(start, limit, delta, dtype=dtype, device=device)
+
+    # Range is non-differentiable. The CPU oracle computes the count in
+    # double precision, then rounds every addition to the input precision.
+    start, limit, delta = (
+        float(x.detach()) if isinstance(x, torch.Tensor) else float(x)
+        for x in (start, limit, delta)
+    )
+    if delta == 0:
+        raise RuntimeError("Range step must be nonzero")
+    count = max(0, int(np.ceil((limit - start) / delta)))
+    values = np.full(count, delta, dtype=np.dtype(str(dtype).removeprefix("torch.")))
+    values[:1] = start
+    np.add.accumulate(values, out=values)
+    return torch.from_numpy(values).to(device=device)
 
 
 def bias_gelu(data, bias):

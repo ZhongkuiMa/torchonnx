@@ -82,3 +82,18 @@ def test_simplified_layer_normalization_uses_rms_without_centering() -> None:
     expected = data * torch.rsqrt(data.square().mean(dim=-1, keepdim=True) + 1e-5) * weight
     result = _standard.layer_normalization(data, weight, simplified=True)
     assert torch.allclose(result, expected)
+
+
+@pytest.mark.parametrize("dtype", [torch.int64, torch.float32])
+def test_range_rejects_zero_step_even_when_endpoints_match(dtype):
+    with pytest.raises(RuntimeError, match="step"):
+        _standard.onnx_arange(2, 2, 0, dtype=dtype, device="cpu")
+
+
+def test_static_float_range_broadcasts_under_vmap():
+    def add_range(row):
+        return row + _standard.onnx_arange(10.0, 11.0, 0.1, dtype=row.dtype, device=row.device)
+
+    rows = torch.arange(30, dtype=torch.float32).reshape(3, 10)
+    expected = torch.stack([add_range(row) for row in rows])
+    torch.testing.assert_close(torch.vmap(add_range)(rows), expected, rtol=0, atol=0)

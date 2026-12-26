@@ -66,6 +66,14 @@ batch_outputs = torch.vmap(model)(torch.randn(100, 3, 32, 32))
 
 Disable with `vmap_mode=False` if vmap compatibility is not needed.
 
+### Range
+
+Generated modules containing `Range` also import NumPy. Integer ranges use
+PyTorch directly. Floating ranges accumulate on the CPU in the input dtype
+to preserve per-step rounding, then transfer the result to the input device.
+Use shared scalar range arguments under `torch.vmap`. Per-example lengths
+require separate eager calls.
+
 ### Preprocessing
 
 Use `TorchONNX.preprocess()` to load, validate, and normalize an ONNX model without generating code:
