@@ -1,15 +1,7 @@
-"""TorchONNX Model Conversion Test Suite.
+"""Convert and check networks in per-test scratch.
 
-This module provides functions to:
-1. Convert ONNX models to PyTorch and save to results/baselines/
-2. Verify converted models against original benchmark models (structural + numerical)
-
-Directory structure:
-- benchmarks/          # Original ONNX models
-- results/baselines/{benchmark_name}/   # Current conversion results (.py and .pth files)
-- baselines/{benchmark_name}/           # Golden reference baselines for regression testing
-
-To update baselines, run update_baselines.py after converting models.
+Export conversion candidates explicitly with --torchonnx-output DIR.
+Verification creates its own files and does not depend on collection order.
 """
 
 __docformat__ = "restructuredtext"
@@ -371,16 +363,16 @@ def get_benchmark_models():
 
 
 @pytest.mark.parametrize("model_path", get_benchmark_models())
-def test_convert_model(model_path, output_dir_baselines, benchmarks_root):
+def test_convert_model(model_path, candidates, benchmarks_root):
     """Convert one ONNX model to PyTorch.
 
     :param model_path: Path to source ONNX model.
-    :param output_dir_baselines: Output directory (from conftest fixture).
+    :param candidates: Output directory (from conftest fixture).
     :param benchmarks_root: Benchmarks root (from conftest fixture).
     """
     assert model_path is not None, "Benchmark data not available (run build_benchmarks.py)"
     model_path_obj = Path(model_path)
-    result = convert_model(model_path_obj, output_dir_baselines, benchmarks_root)
+    result = convert_model(model_path_obj, candidates, benchmarks_root)
 
     # Print progress (pytest -v shows this)
     rel_path = get_model_relative_path(model_path_obj, benchmarks_root)
@@ -482,11 +474,10 @@ def test_verify_model_against_original(
     result_pth = output_dir_baselines / benchmark_name / f"{model_stem}.pth"
     data_file = get_model_data_path(model_path_obj, benchmarks_root)
 
-    # Skip if converted model doesn't exist
-    if not result_py.exists():
-        pytest.skip(f"Converted model not found: {result_py.name}")
-    if not result_pth.exists():
-        pytest.skip(f"State dict not found: {result_pth.name}")
+    result = convert_model(model_path_obj, output_dir_baselines, benchmarks_root)
+    assert result["success"], result["error"]
+    assert result_py.is_file()
+    assert result_pth.is_file()
 
     # Verify
     status, error_msg, stats = _verify_one_benchmark(
@@ -517,8 +508,8 @@ def test_verify_model_against_original(
 
 
 def convert_all_models(
-    benchmark_dir: str = "vnncomp_benchmarks",
-    output_dir: str = "results/baselines",
+    benchmark_dir: str,
+    output_dir: str,
     max_per_benchmark: int = 20,
 ) -> dict:
     """Convert all benchmark ONNX models to PyTorch and save to results directory.
@@ -919,7 +910,7 @@ def _print_verification_summary(
 
 
 def verify_benchmarks(
-    results_dir: str = "results/baselines",
+    results_dir: str,
     benchmarks_dir: str = "vnncomp_benchmarks",
     max_per_benchmark: int = 20,
     dtype: str = "float32",

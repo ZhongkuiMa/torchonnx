@@ -16,37 +16,40 @@ def benchmarks_root():
     return Path(__file__).parent / "vnncomp_benchmarks"
 
 
-@pytest.fixture(scope="session")
-def output_dir_baselines():
-    """Output directory for baseline converted models.
-
-    :return: Path to baselines output directory (created if needed)
-    """
-    path = Path(__file__).parent / "results" / "baselines"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """Allow exporting conversion candidates independently of verification."""
+    parser.addoption("--torchonnx-output", type=Path, help="Fresh external candidate directory")
 
 
 @pytest.fixture(scope="session")
-def output_dir_vmap():
-    """Output directory for vmap mode converted models.
+def candidates(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Keep candidates private unless a separate output directory is supplied."""
+    chosen = request.config.getoption("--torchonnx-output")
+    if chosen is None:
+        return tmp_path_factory.mktemp("torchonnx-candidates")
+    root = chosen.expanduser().resolve()
+    if root.is_relative_to(Path(__file__).resolve().parents[2]):
+        raise ValueError("candidate directory must be outside the checkout")
+    root.mkdir(parents=True, mode=0o700)
+    return root
 
-    :return: Path to vmap output directory (created if needed)
-    """
-    path = Path(__file__).parent / "results" / "vmap"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+
+@pytest.fixture
+def output_dir_baselines(tmp_path: Path) -> Path:
+    """Keep standard verification independent of previous conversions."""
+    return tmp_path / "converted"
+
+
+@pytest.fixture
+def output_dir_vmap(tmp_path: Path) -> Path:
+    """Keep each vmap check independent of previous conversions."""
+    return tmp_path / "vmap"
 
 
 @pytest.fixture(scope="session")
-def baselines_dir():
-    """Baselines directory for storing reference models.
-
-    :return: Path to baselines directory (created if needed)
-    """
-    path = Path(__file__).parent / "baselines"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+def baselines_dir() -> Path:
+    """Locate committed baselines without creating missing directories."""
+    return Path(__file__).parent / "baselines"
 
 
 @pytest.fixture(scope="session")

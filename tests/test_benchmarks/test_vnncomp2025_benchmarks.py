@@ -15,7 +15,6 @@ One model per benchmark keeps the suite fast; oversized-input models
 
 __docformat__ = "restructuredtext"
 
-import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -57,7 +56,7 @@ def _resolved_input_shape(onnx_path: Path) -> tuple[int, ...]:
 
 
 @pytest.mark.parametrize("model_path", _discover_2025_models())
-def test_convert_load_verify_2025(model_path: str | None) -> None:
+def test_convert_load_verify_2025(model_path: str | None, tmp_path: Path) -> None:
     """Convert a 2025 model, load its state dict, and match ONNX Runtime."""
     if model_path is None:
         pytest.skip("vnncomp2025 benchmarks not available (run build_benchmarks.py)")
@@ -73,7 +72,7 @@ def test_convert_load_verify_2025(model_path: str | None) -> None:
     rng = np.random.default_rng(0)
     sample = rng.standard_normal(shape).astype(np.float32)
 
-    out_dir = Path(tempfile.mkdtemp(prefix="torchonnx_2025_"))
+    out_dir = tmp_path
     py_path = out_dir / f"{onnx_path.stem}.py"
     pth_path = out_dir / f"{onnx_path.stem}.pth"
     TorchONNX().convert(str(onnx_path), target_py_path=str(py_path), target_pth_path=str(pth_path))

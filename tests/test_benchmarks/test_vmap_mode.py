@@ -15,7 +15,7 @@ Vmap Compatibility Notes:
 
 Directory structure:
 - benchmarks/          # Original ONNX models
-- results/vmap/        # Vmap mode conversion results
+- Private temporary directory per test for vmap conversions
 """
 
 __docformat__ = "restructuredtext"
@@ -386,11 +386,10 @@ def test_verify_vmap_vs_standard(model_path, dtype, device, output_dir_vmap, ben
     result_py_vmap = output_dir_vmap / rel_path.with_suffix(".py")
     result_pth_vmap = output_dir_vmap / rel_path.with_suffix(".pth")
 
-    # Skip if vmap model doesn't exist
-    if not result_py_vmap.exists():
-        assert result_py_vmap.exists(), f"Vmap model not found: {result_py_vmap.name}"
-    if not result_pth_vmap.exists():
-        assert result_pth_vmap.exists(), f"Vmap state dict not found: {result_pth_vmap.name}"
+    result = convert_model_vmap(model_path_obj, output_dir_vmap, benchmarks_root, vmap_mode=True)
+    assert result["success"], result["error"]
+    assert result_py_vmap.is_file()
+    assert result_pth_vmap.is_file()
 
     # Verify vmap vs standard (simplified check)
     try:
@@ -427,11 +426,10 @@ def test_torch_vmap_compatibility(model_path, output_dir_vmap, benchmarks_root):
     result_py_vmap = output_dir_vmap / rel_path.with_suffix(".py")
     result_pth_vmap = output_dir_vmap / rel_path.with_suffix(".pth")
 
-    # Skip if vmap model doesn't exist
-    if not result_py_vmap.exists():
-        assert result_py_vmap.exists(), f"Vmap model not found: {result_py_vmap.name}"
-    if not result_pth_vmap.exists():
-        assert result_pth_vmap.exists(), f"Vmap state dict not found: {result_pth_vmap.name}"
+    result = convert_model_vmap(model_path_obj, output_dir_vmap, benchmarks_root, vmap_mode=True)
+    assert result["success"], result["error"]
+    assert result_py_vmap.is_file()
+    assert result_pth_vmap.is_file()
 
     # Verify that vmap model can be loaded (actual vmap execution is complex due to input shaping)
     try:
@@ -448,8 +446,8 @@ def test_torch_vmap_compatibility(model_path, output_dir_vmap, benchmarks_root):
 
 
 def convert_models_without_batch_dim(
-    benchmark_dir: str = "vnncomp_benchmarks",
-    output_dir: str = "results/vmap",
+    benchmark_dir: str,
+    output_dir: str,
     max_per_benchmark: int = 20,
 ) -> dict:
     """Convert all models without batch dimension using vmap mode.
@@ -582,9 +580,9 @@ def _compare_vmap_vs_standard(
 
 
 def verify_vmap_vs_standard(
-    benchmark_dir: str = "vnncomp_benchmarks",
-    vmap_dir: str = "results/vmap",
-    standard_dir: str = "results/baselines",
+    benchmark_dir: str,
+    vmap_dir: str,
+    standard_dir: str,
     max_per_benchmark: int = 20,
     dtype: str = "float32",
     device: str = "cpu",
@@ -783,10 +781,9 @@ def test_vmap_compatibility(benchmarks_root, output_dir_vmap, max_per_benchmark:
         vmap_pth = vmap_root / rel_path.with_suffix(".pth")
         data_file = get_model_data_path(model_path, benchmarks_root)
 
-        if not vmap_py.exists() or not vmap_pth.exists():
-            print("SKIP - model not found")
-            counts["skipped"] += 1
-            continue
+        if not vmap_py.is_file() or not vmap_pth.is_file():
+            converted = convert_model_vmap(model_path, vmap_root, benchmarks_root, vmap_mode=True)
+            assert converted["success"], converted["error"]
 
         if not data_file.exists():
             print("SKIP - no test data")
@@ -852,9 +849,9 @@ def test_vmap_compatibility(benchmarks_root, output_dir_vmap, max_per_benchmark:
 
 
 def run_all_tests(
-    benchmark_dir: str = "vnncomp_benchmarks",
-    output_dir: str = "results/vmap",
-    standard_dir: str = "results/baselines",
+    benchmark_dir: str,
+    output_dir: str,
+    standard_dir: str,
     max_per_benchmark: int = 20,
 ) -> dict:
     """Run all vmap mode tests.
@@ -903,7 +900,7 @@ def run_all_tests(
     print("\n" + "=" * 70)
     print("STEP 3: Testing vmap compatibility")
     print("=" * 70)
-    vmap_results = test_vmap_compatibility(benchmark_dir, output_dir, max_per_benchmark)
+    vmap_results = test_vmap_compatibility(Path(benchmark_dir), Path(output_dir), max_per_benchmark)
     all_results["vmap_compatibility"] = vmap_results
 
     # Save all results

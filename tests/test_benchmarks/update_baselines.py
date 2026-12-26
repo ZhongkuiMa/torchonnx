@@ -1,73 +1,15 @@
 #!/usr/bin/env python3
-"""Update baseline outputs for torchonnx regression testing.
+"""Update reviewed conversion baselines from explicit external candidates.
 
-This script copies converted models from results/ to baselines/ to update
-golden references for regression testing.
-
-Workflow:
-    1. Run test_torchonnx.py to generate results/baselines/
-    2. Run this script to copy results/baselines/ -> baselines/
-    3. Run test_torchonnx_regression.py to verify
-
-Usage:
-    python update_baselines.py                     # Copy all results to baselines
-    python update_baselines.py --benchmark acasxu_2023  # Copy specific benchmark
-    python update_baselines.py --dry-run           # Show what would be copied
+Run pytest with --torchonnx-output DIR and inspect changes using
+python update_baselines.py --results-dir DIR --dry-run.
 """
-
-__docformat__ = "restructuredtext"
 
 import argparse
 import shutil
 import sys
 from pathlib import Path
-
-
-def copy_baseline(
-    result_path: Path, baseline_path: Path, dry_run: bool = False
-) -> tuple[bool, int]:
-    """Copy a single result file/directory to baseline.
-
-    :param result_path: Source path in results/baselines/.
-
-    :param baseline_path: Destination path in baselines/.
-
-    :param dry_run: If True, only show what would be copied.
-
-    :return: Tuple of (success, file_count)
-    """
-    if dry_run:
-        if result_path.exists():
-            is_file = result_path.is_file()
-            file_type = "file" if is_file else "directory"
-            print(f"  [DRY-RUN] Would copy: {result_path} -> {baseline_path} ({file_type})")
-            return True, 1
-        print(f"  [DRY-RUN] Would skip (missing): {result_path}")
-        return False, 0
-
-    # Check source exists
-    if not result_path.exists():
-        print(f"  [SKIP] Missing result: {result_path}")
-        return False, 0
-
-    # Create baseline directory
-    baseline_path.parent.mkdir(parents=True, exist_ok=True)
-
-    # Remove old baseline if exists
-    if baseline_path.exists():
-        if baseline_path.is_dir():
-            shutil.rmtree(baseline_path)
-        else:
-            baseline_path.unlink()
-
-    # Copy result to baseline (handles both files and directories)
-    if result_path.is_dir():
-        shutil.copytree(result_path, baseline_path)
-    else:
-        shutil.copy2(result_path, baseline_path)
-
-    print(f"  [OK] Copied: {baseline_path}")
-    return True, 1
+from tempfile import TemporaryDirectory
 
 
 def update_benchmark(
@@ -80,7 +22,7 @@ def update_benchmark(
 
     :param benchmark_name: Name of benchmark.
 
-    :param results_dir: Root results directory (results/baselines/).
+    :param results_dir: Root results directory (the selected directory).
 
     :param baselines_dir: Root baselines directory.
 
@@ -88,28 +30,31 @@ def update_benchmark(
 
     :return: Tuple of (success_count, total_count)
     """
-    result_bench_dir = results_dir / benchmark_name
-    baseline_bench_dir = baselines_dir / benchmark_name
-
-    if not result_bench_dir.exists():
-        print(f"  [SKIP] No results: {benchmark_name}")
-        return 0, 0
-
-    # Count .py files as indicator of work
-    py_files = list(result_bench_dir.glob("*.py"))
-    if not py_files:
-        print(f"  [SKIP] No converted models: {result_bench_dir}")
-        return 0, 0
-
-    # Copy the entire benchmark directory
-    success = 0
-    total = 1
-
-    copied, _ = copy_baseline(result_bench_dir, baseline_bench_dir, dry_run)
-    if copied:
-        success += 1
-
-    return success, total
+    if not benchmark_name or Path(benchmark_name).name != benchmark_name or benchmark_name == "..":
+        raise ValueError("expected a single benchmark name")
+    source = results_dir / benchmark_name
+    target = baselines_dir / benchmark_name
+    if source.is_symlink() or target.is_symlink() or baselines_dir.is_symlink():
+        raise ValueError("refusing a linked benchmark directory")
+    # A filtered pytest run only produces some pairs. Never replace the whole directory.
+    files = sorted(p for p in source.iterdir() if p.suffix in {".py", ".pth"})
+    if not files or any(
+        p.is_symlink() or not p.is_file() or not p.with_suffix(suffix).is_file()
+        for p in files
+        for suffix in (".py", ".pth")
+    ):
+        raise ValueError(f"expected complete conversion pairs in {source}")
+    if dry_run:
+        print(f"  [DRY-RUN] Would copy {len(files)} files into {target}")
+        return 1, 1
+    target.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=target) as tmp:
+        for p in files:
+            shutil.copy2(p, Path(tmp) / p.name)
+        for p in files:
+            (Path(tmp) / p.name).replace(target / p.name)
+    print(f"  [OK] Updated {len(files)} files in {target}")
+    return 1, 1
 
 
 def _parse_arguments() -> argparse.Namespace:
@@ -118,8 +63,8 @@ def _parse_arguments() -> argparse.Namespace:
     :return: Parsed arguments
     """
     parser = argparse.ArgumentParser(
-        description="Update baselines by copying results/baselines/ to baselines/",
-        epilog="Example: python update_baselines.py --benchmark acasxu_2023",
+        description="Update baselines by copying the selected directory to baselines/",
+        epilog="Example: python update_baselines.py --results-dir DIR --benchmark acasxu_2023",
     )
     parser.add_argument(
         "--benchmark",
@@ -131,7 +76,13 @@ def _parse_arguments() -> argparse.Namespace:
         action="store_true",
         help="Show what would be copied without making changes",
     )
-    return parser.parse_args()
+    parser.add_argument("--results-dir", type=Path, required=True)
+    args = parser.parse_args()
+    if args.benchmark and (
+        Path(args.benchmark).name != args.benchmark or args.benchmark in {".", ".."}
+    ):
+        parser.error("expected a single benchmark name")
+    return args
 
 
 def _get_benchmarks_to_update(args: argparse.Namespace, results_dir: Path) -> list[str] | None:
@@ -146,7 +97,7 @@ def _get_benchmarks_to_update(args: argparse.Namespace, results_dir: Path) -> li
     if args.benchmark:
         benchmark_path = results_dir / args.benchmark
         if not benchmark_path.exists():
-            print(f"Error: Benchmark '{args.benchmark}' not found in results/baselines/")
+            print(f"Error: Benchmark '{args.benchmark}' not found in the selected directory")
             print(f"\nAvailable benchmarks in {results_dir}:")
             for bench in sorted(results_dir.iterdir()):
                 if bench.is_dir():
@@ -164,13 +115,15 @@ def main() -> int:
 
     # Setup paths
     test_dir = Path(__file__).parent
-    results_dir = test_dir / "results" / "baselines"
+    results_dir = args.results_dir.expanduser().resolve()
+    if results_dir.is_relative_to(test_dir.resolve().parents[1]):
+        raise ValueError("choose a candidate directory outside the checkout")
     baselines_dir = test_dir / "baselines"
 
     # Check results directory exists
     if not results_dir.exists():
         print(f"Error: Results directory not found: {results_dir}")
-        print("\nRun test_torchonnx.py first to generate results/baselines/")
+        print("\nUse --torchonnx-output to export fresh candidates.")
         return 1
 
     # Create baselines directory if missing
@@ -180,11 +133,11 @@ def main() -> int:
     # Find benchmarks to update
     benchmarks_to_update = _get_benchmarks_to_update(args, results_dir)
     if not benchmarks_to_update:
-        print("No benchmarks found in results/baselines/")
+        print("No benchmarks found in the selected directory")
         return 1
 
     # Update baselines
-    print(f"{'[DRY-RUN] ' if args.dry_run else ''}Updating baselines from results/baselines/")
+    print(f"{'[DRY-RUN] ' if args.dry_run else ''}Updating baselines from the selected directory")
     print(f"Benchmarks: {len(benchmarks_to_update)}")
     print("=" * 80)
 

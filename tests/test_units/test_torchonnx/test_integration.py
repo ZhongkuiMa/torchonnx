@@ -676,20 +676,17 @@ class IntegrationTestHelper:
         return module_code, state_dict
 
     @staticmethod
-    def load_generated_model(module_code, state_dict, temp_dir=None):
+    def load_generated_model(module_code, state_dict, temp_dir):
         """Load generated PyTorch model from code string.
 
         :param module_code: Generated Python code string.
 
         :param state_dict: State dictionary for model.
 
-        :param temp_dir: Optional temp directory for file operations.
+        :param temp_dir: Per-test temp directory for file operations.
 
         :return: Tuple of (model_instance, module)
         """
-        if temp_dir is None:
-            temp_dir = tempfile.mkdtemp()
-
         # Write module code to temporary file
         py_path = Path(temp_dir) / "generated_model.py"
         py_path.write_text(module_code)
