@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from onnx import ModelProto, ValueInfoProto
 
-ONNXDimension = int | str | None
+type ONNXDimension = int | str | None
 
 
 @dataclass(frozen=True, slots=True)

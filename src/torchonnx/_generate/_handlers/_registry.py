@@ -16,7 +16,7 @@ from collections.abc import Callable
 from torchonnx._analyze import SemanticLayerIR
 
 # Handler type: takes SemanticLayerIR and layer_name_mapping, returns code string
-Handler = Callable[[SemanticLayerIR, dict[str, str]], str]
+type Handler = Callable[[SemanticLayerIR, dict[str, str]], str]
 
 # Global handler registry
 HANDLERS: dict[str, Handler] = {}
