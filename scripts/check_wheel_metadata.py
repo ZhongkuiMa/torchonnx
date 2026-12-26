@@ -18,7 +18,7 @@ from packaging.utils import canonicalize_name
 
 _SHAPEONNX_REPOSITORY = "git+https://github.com/ZhongkuiMa/shapeonnx.git"
 _SHAPEONNX_REVISION = re.compile(r"(?:[0-9a-fA-F]{40}|v[0-9]{4}\.(?:[1-9]|1[0-2])\.[0-9]+)")
-_ONNXRUNTIME_SPECIFIER = "==1.22.0"
+_ONNXRUNTIME_SPECIFIER = "==1.32.0"
 
 
 def _build_wheel(project_root: Path, output_dir: Path) -> Path:

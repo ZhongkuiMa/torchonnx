@@ -85,7 +85,7 @@ def _get_model_input_info(onnx_path: Path) -> tuple[str, list[int]] | None:
         ]
 
         return input_name, expected_shape
-    except (AttributeError, ValueError, IndexError):
+    except AttributeError, ValueError, IndexError:
         return None
 
 
@@ -128,7 +128,7 @@ def generate_test_data(
                 output = session.run(None, {input_name: input_array})
                 inputs_list.append(input_array)
                 outputs_list.append(output[0])
-            except (ValueError, RuntimeError, KeyError):
+            except ValueError, RuntimeError, KeyError:
                 continue
 
         if not inputs_list:

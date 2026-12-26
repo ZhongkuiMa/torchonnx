@@ -223,7 +223,7 @@ def _load_test_data(data_file: Path) -> list[np.ndarray]:
                             test_inputs.extend(bound_data["inputs"])
 
         return test_inputs
-    except (OSError, KeyError, ValueError):
+    except OSError, KeyError, ValueError:
         return []
 
 

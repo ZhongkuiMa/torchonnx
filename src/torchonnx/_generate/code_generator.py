@@ -140,7 +140,7 @@ def _generate_forward_with_context(
 
 
 def _check_slice_needs_helper(
-    layer, producer_map: dict[str, tuple], vmap_mode: bool, ctx: "ForwardGenContext"
+    layer, producer_map: dict[str, tuple], vmap_mode: bool, ctx: ForwardGenContext
 ) -> bool:
     """Check if Slice operation needs dynamic_slice helper.
 

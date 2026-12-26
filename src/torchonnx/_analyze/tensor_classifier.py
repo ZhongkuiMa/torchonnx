@@ -145,7 +145,7 @@ def _process_parameter_input(
     pytorch_type: str,
     code_name_counters: dict[str, int],
     initializers: dict[str, TensorProto],
-    node: "NodeProto | None",
+    node: NodeProto | None,
 ) -> ParameterInfo:
     """Process and create a parameter input.
 
@@ -258,7 +258,7 @@ def classify_inputs(
     code_name_counters: dict[str, int],
     variable_mapping: dict[str, str] | None = None,
     constant_mapping: dict[str, ConstantInfo] | None = None,
-    node: "NodeProto | None" = None,
+    node: NodeProto | None = None,
 ) -> list[AbsentInputInfo | VariableInfo | ParameterInfo | ConstantInfo]:
     """Classify each input name into Variable, Parameter, or Constant.
 

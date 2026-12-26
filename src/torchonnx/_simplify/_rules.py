@@ -133,7 +133,7 @@ def _derive_defaults(callable_obj: Callable[..., Any]) -> dict[str, str]:
     """
     try:
         sig = inspect.signature(callable_obj)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return {}
     return {
         name: _format_default(p.default)

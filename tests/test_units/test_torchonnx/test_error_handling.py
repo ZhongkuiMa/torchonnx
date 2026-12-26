@@ -208,7 +208,7 @@ class TestGenerateErrors:
         try:
             code, _state_dict = generate_pytorch_module(empty_ir)  # type: ignore[arg-type]
             assert isinstance(code, str)
-        except (ValueError, TypeError, AttributeError):
+        except ValueError, TypeError, AttributeError:
             raised = True
         # Verify either code was generated or an expected error was raised
         assert isinstance(raised, bool)
@@ -347,7 +347,7 @@ class TestTypeErrors:
             code, _ = generate_pytorch_module(semantic_ir, module_name=12345)  # type: ignore[arg-type]  # invalid type for error test
             # If it succeeds, module name was converted
             assert isinstance(code, str)
-        except (TypeError, AttributeError):
+        except TypeError, AttributeError:
             raised = True
         # Verify either code was generated or an expected error was raised
         assert isinstance(raised, bool)

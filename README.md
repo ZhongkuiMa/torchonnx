@@ -1,6 +1,6 @@
 # TorchONNX
 
-[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.14+](https://img.shields.io/badge/python-3.14+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Build Status](https://github.com/ZhongkuiMa/torchonnx/actions/workflows/unit-tests.yml/badge.svg)](https://github.com/ZhongkuiMa/torchonnx/actions/workflows/unit-tests.yml)
 [![codecov](https://codecov.io/gh/ZhongkuiMa/torchonnx/branch/main/graph/badge.svg)](https://codecov.io/gh/ZhongkuiMa/torchonnx)
@@ -29,7 +29,7 @@ pip install -e ".[shapeonnx]"
 Contributors install the test and tooling dependencies, including ONNX Runtime
 and ShapeONNX, with `pip install -e ".[dev]"`.
 
-**Requirements:** Python 3.11+, PyTorch, ONNX, NumPy
+**Requirements:** Python 3.14+, PyTorch, ONNX, NumPy
 
 ## Quick Start
 
