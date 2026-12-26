@@ -19,6 +19,7 @@ from torchonnx._analyze import (
     SemanticLayerIR,
     VariableInfo,
 )
+from torchonnx._analyze.tensor_classifier import _onnx_dtype_to_torch
 from torchonnx._generate._context import _get_ctx
 from torchonnx._generate._handlers._operations_utils import (
     INT64_MAX,
@@ -519,6 +520,9 @@ def _handle_constant_of_shape(layer: SemanticLayerIR, layer_name_mapping: dict[s
                 "int32": "torch.int32",
                 "int64": "torch.int64",
                 "uint8": "torch.uint8",
+                "uint16": "torch.uint16",
+                "uint32": "torch.uint32",
+                "uint64": "torch.uint64",
                 "bool": "torch.bool",
                 "bfloat16": "torch.bfloat16",
             }
@@ -799,28 +803,10 @@ def _handle_cast(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -> 
     # Get to argument (ONNX data type)
     to_arg = next((arg for arg in layer.arguments if arg.pytorch_name == "to"), None)
 
-    # Map ONNX types to PyTorch dtypes
-    onnx_to_torch_dtype = {
-        1: "torch.float32",
-        2: "torch.uint8",
-        3: "torch.int8",
-        5: "torch.int16",
-        6: "torch.int32",
-        7: "torch.int64",
-        9: "torch.bool",
-        10: "torch.float16",
-        11: "torch.float64",
-        16: "torch.bfloat16",
-    }
-
     if to_arg:
-        dtype = onnx_to_torch_dtype.get(to_arg.value)
-        if dtype is None:
-            raise ValueError(
-                f"Cast to ONNX dtype {to_arg.value} is not supported; "
-                f"no PyTorch equivalent available (type 4=uint16, 8=string, "
-                f"12=uint32, 13=uint64, 14=complex64, 15=complex128)"
-            )
+        dtype = _onnx_dtype_to_torch(to_arg.value)
+        if dtype.is_complex:
+            raise ValueError("Cast to complex ONNX types is not supported")
         return f"{output} = {inputs[0]}.to({dtype})"
     return f"{output} = {inputs[0]}"
 

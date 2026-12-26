@@ -7,34 +7,31 @@ Converts ONNX tensor names to typed semantic information with generated code nam
 __docformat__ = "restructuredtext"
 __all__ = ["classify_inputs", "classify_outputs"]
 
+import numpy as np
 import torch
 from onnx import NodeProto, TensorProto, numpy_helper
 from torch import Tensor
 
 from torchonnx._analyze.types import AbsentInputInfo, ConstantInfo, ParameterInfo, VariableInfo
 
-# ONNX dtype to PyTorch dtype mapping.
-# Maps each ONNX TensorProto.DataType enum value to the corresponding
-# PyTorch dtype. Unmappable types (STRING, UINT16, UINT32, UINT64) raise
-# ``ValueError`` instead of silently defaulting to float32.
-_ONNX_TO_TORCH_DTYPE = {
-    1: torch.float32,  # FLOAT
-    2: torch.uint8,  # UINT8
-    3: torch.int8,  # INT8
-    5: torch.int16,  # INT16
-    6: torch.int32,  # INT32
-    7: torch.int64,  # INT64
-    9: torch.bool,  # BOOL
-    10: torch.float16,  # FLOAT16
-    11: torch.float64,  # DOUBLE
-    14: torch.complex64,  # COMPLEX64
-    15: torch.complex128,  # COMPLEX128
-    16: torch.bfloat16,  # BFLOAT16
+# Accept only code points with an explicit, lossless storage representation.
+_ONNX_TO_TORCH_DTYPE: dict[int, torch.dtype] = {
+    TensorProto.FLOAT: torch.float32,
+    TensorProto.UINT8: torch.uint8,
+    TensorProto.INT8: torch.int8,
+    TensorProto.UINT16: torch.uint16,
+    TensorProto.INT16: torch.int16,
+    TensorProto.INT32: torch.int32,
+    TensorProto.INT64: torch.int64,
+    TensorProto.BOOL: torch.bool,
+    TensorProto.FLOAT16: torch.float16,
+    TensorProto.DOUBLE: torch.float64,
+    TensorProto.UINT32: torch.uint32,
+    TensorProto.UINT64: torch.uint64,
+    TensorProto.COMPLEX64: torch.complex64,
+    TensorProto.COMPLEX128: torch.complex128,
+    TensorProto.BFLOAT16: torch.bfloat16,
 }
-
-#: ONNX dtype codes that are not mappable to PyTorch (STRING, unsigned
-#: integer types wider than 8 bits) and raise on access.
-_UNSUPPORTED_ONNX_DTYPES: frozenset[int] = frozenset({4, 8, 12, 13})
 
 
 def _tensor_proto_to_torch(tensor: TensorProto) -> Tensor:
@@ -44,11 +41,13 @@ def _tensor_proto_to_torch(tensor: TensorProto) -> Tensor:
 
     :return: PyTorch tensor
     """
-    # Use onnx.numpy_helper to convert to numpy first
-    np_array = numpy_helper.to_array(tensor)
-
-    # Convert to PyTorch tensor
-    return torch.from_numpy(np_array.copy())
+    dtype = _onnx_dtype_to_torch(tensor.data_type)
+    # Protobuf-backed arrays can be read-only. Own the storage before sharing it.
+    values = numpy_helper.to_array(tensor).copy()
+    if dtype == torch.bfloat16:
+        # from_numpy does not accept ml_dtypes.bfloat16. Preserve even NaN payloads.
+        return torch.from_numpy(values.view(np.uint16)).view(torch.bfloat16)
+    return torch.from_numpy(values)
 
 
 def _onnx_dtype_to_torch(onnx_dtype: int) -> torch.dtype:
@@ -60,12 +59,12 @@ def _onnx_dtype_to_torch(onnx_dtype: int) -> torch.dtype:
 
     :raises ValueError: If the ONNX dtype is not mappable to PyTorch.
     """
-    if onnx_dtype in _UNSUPPORTED_ONNX_DTYPES:
+    if onnx_dtype not in _ONNX_TO_TORCH_DTYPE:
         raise ValueError(
-            f"ONNX dtype {onnx_dtype} is not supported in PyTorch. "
+            f"ONNX dtype {onnx_dtype} is not supported by TorchONNX. "
             f"Supported dtypes: {sorted(_ONNX_TO_TORCH_DTYPE)}"
         )
-    return _ONNX_TO_TORCH_DTYPE.get(onnx_dtype, torch.float32)
+    return _ONNX_TO_TORCH_DTYPE[onnx_dtype]
 
 
 def _get_conv_or_linear_role(idx: int) -> str | None:

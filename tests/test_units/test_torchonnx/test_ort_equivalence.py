@@ -56,7 +56,11 @@ def _assert_matches_ort(
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         net = getattr(module, result.class_name)()
-        net.load_state_dict(torch.load(result.state_dict_path))
+        state = torch.load(result.state_dict_path)
+        net.load_state_dict(state)
+        for name, buffer in net.named_buffers():
+            if name in state:
+                assert buffer.dtype == state[name].dtype
         net.eval()
         with torch.no_grad():
             actual = net(*[torch.from_numpy(value) for value in feeds.values()])
@@ -403,3 +407,34 @@ def test_integral_range_values_keep_input_dtype(tmp_path, dynamic, dtype):
         constants,
     )
     _assert_matches_ort(model, feeds, tmp_path, exact=True)
+
+
+def test_bfloat16_initializer_keeps_generated_buffer_dtype(tmp_path):
+    fill = helper.make_tensor("B", TensorProto.BFLOAT16, [2], [1.0, -2.5])
+    model = _model(
+        [
+            helper.make_node("Cast", ["B"], ["C"], to=TensorProto.FLOAT),
+            helper.make_node("Add", ["X", "C"], ["Y"]),
+        ],
+        [_value("X", [2])],
+        [_value("Y", [2])],
+        [fill],
+    )
+    _assert_matches_ort(model, {"X": np.zeros(2, dtype=np.float32)}, tmp_path, exact=True)
+
+
+@pytest.mark.parametrize("dtype", [np.uint16, np.uint32, np.uint64])
+def test_unsigned_initializer_keeps_low_bits_across_casts(tmp_path, dtype):
+    values = np.array([1, np.iinfo(dtype).max - 252], dtype=dtype)
+    model = _model(
+        [
+            helper.make_node("Cast", ["W"], ["C"], to=TensorProto.UINT8),
+            helper.make_node(
+                "Cast", ["C"], ["Y"], to=helper.np_dtype_to_tensor_dtype(values.dtype)
+            ),
+        ],
+        [_value("X", [1])],
+        [_value("Y", [2], helper.np_dtype_to_tensor_dtype(values.dtype))],
+        [numpy_helper.from_array(values, "W")],
+    )
+    _assert_matches_ort(model, {"X": _rand(1)}, tmp_path, exact=True)

@@ -2,6 +2,7 @@
 
 __docformat__ = "restructuredtext"
 
+import numpy as np
 import onnx
 import pytest
 import torch
@@ -240,6 +241,25 @@ class TestTensorClassification:
 
         constants = [i for i in inputs if isinstance(i, ConstantInfo)]
         assert len(constants) >= 1
+
+    def test_bfloat16_initializer_preserves_bits_and_owns_storage(self):
+        bits = np.array([0x0000, 0x8000, 0x3F80, 0x7FC5], dtype="<u2")
+        tensor = onnx.helper.make_tensor(
+            "values", onnx.TensorProto.BFLOAT16, [4], bits.tobytes(), raw=True
+        )
+        (value,) = classify_inputs(["values"], {"values": tensor}, "Add", {}, {"const": 0})
+        assert isinstance(value, ConstantInfo)
+        assert value.dtype == torch.bfloat16
+        np.testing.assert_array_equal(value.data.view(torch.uint16).numpy(), bits, strict=True)
+        value.data.zero_()
+        assert tensor.raw_data == bits.tobytes()
+
+    def test_unknown_float_format_fails_before_numpy_conversion(self):
+        tensor = onnx.helper.make_tensor(
+            "values", onnx.TensorProto.FLOAT8E4M3FN, [1], bytes([0]), raw=True
+        )
+        with pytest.raises(ValueError, match="ONNX dtype"):
+            classify_inputs(["values"], {"values": tensor}, "Add", {}, {"const": 0})
 
     def test_classify_conv_weights(self, conv2d_model):
         """Classify Conv2d weights as parameter with weight role."""

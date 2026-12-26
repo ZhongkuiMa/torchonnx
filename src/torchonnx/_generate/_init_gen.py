@@ -6,10 +6,6 @@ Creates parameter registration, buffer registration, and layer instantiation cod
 __docformat__ = "restructuredtext"
 __all__ = ["build_layer_name_mapping", "generate_init_method"]
 
-from types import MappingProxyType
-
-import torch
-
 from torchonnx._analyze import (
     ConstantInfo,
     OperatorClass,
@@ -19,22 +15,6 @@ from torchonnx._analyze import (
 )
 from torchonnx._generate._templates import INDENT, INIT_TEMPLATE
 from torchonnx._generate._utils import format_argument
-
-#: PyTorch dtype to source-string representation. Wrapped in MappingProxyType so
-#: handlers cannot accidentally mutate the table at import time.
-_DTYPE_TO_STR = MappingProxyType(
-    {
-        torch.float32: "torch.float32",
-        torch.float64: "torch.float64",
-        torch.float16: "torch.float16",
-        torch.int64: "torch.int64",
-        torch.int32: "torch.int32",
-        torch.int16: "torch.int16",
-        torch.int8: "torch.int8",
-        torch.uint8: "torch.uint8",
-        torch.bool: "torch.bool",
-    }
-)
 
 
 def _extract_layer_base_type(pytorch_type: str) -> str:
@@ -136,14 +116,13 @@ def _register_standalone_buffers(
     :param used_constant_onnx_names: Set of constant ONNX names used in forward.
 
     """
-    for const in semantic_ir.constants:
-        if const.onnx_name not in layer_consts and const.onnx_name in used_constant_onnx_names:
-            dtype_str = _DTYPE_TO_STR.get(const.dtype, "torch.float32")
-            lines.append(
-                f"{INDENT}{INDENT}self.register_buffer("
-                f'"{const.code_name}", '
-                f"torch.empty({list(const.shape)}, dtype={dtype_str}))"
-            )
+    lines.extend(
+        f"{INDENT}{INDENT}self.register_buffer("
+        f'"{const.code_name}", '
+        f"torch.empty({list(const.shape)}, dtype={const.dtype}))"
+        for const in semantic_ir.constants
+        if const.onnx_name not in layer_consts and const.onnx_name in used_constant_onnx_names
+    )
 
 
 def _instantiate_layers(
