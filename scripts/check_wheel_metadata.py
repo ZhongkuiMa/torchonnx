@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -40,6 +41,13 @@ def _build_wheel(project_root: Path, output_dir: Path) -> Path:
             str(output_dir),
         ],
         cwd=source_dir,
+        env=dict(
+            os.environ,
+            TMPDIR=str(output_dir),
+            TMP=str(output_dir),
+            TEMP=str(output_dir),
+            PYTHONDONTWRITEBYTECODE="1",
+        ),
         check=False,
         capture_output=True,
         text=True,
@@ -137,7 +145,15 @@ def main() -> None:
     """Build the local project and check the resulting publication metadata."""
     project_root = Path(__file__).resolve().parents[1]
     shapeonnx_pin = _read_shapeonnx_pin(project_root)
-    with tempfile.TemporaryDirectory(prefix="torchonnx-wheel-") as directory:
+    workspace = project_root.parent
+    if (workspace / ".gitmodules").is_file():
+        workspace = workspace.parent
+    home = Path(os.environ.get("POVA_SCRATCH_ROOT") or workspace / ".pova").expanduser()
+    work = Path(os.environ.get("POVA_WORK_ROOT") or home / "work").expanduser() / "torchonnx"
+    if not work.is_absolute() or work.resolve() != work or work.is_relative_to(project_root):
+        raise ValueError(f"invalid wheel scratch: {work}")
+    work.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="wheel-", dir=work) as directory:
         wheel_path = _build_wheel(project_root, Path(directory))
         _assert_optional_dependency_contract(wheel_path, shapeonnx_pin)
     print("TorchONNX wheel dependency contract passed")
