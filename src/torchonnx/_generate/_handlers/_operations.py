@@ -1342,13 +1342,7 @@ def _handle_skip_layer_normalization(
 
 
 def _handle_reshape(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) -> str:
-    """Generate Reshape code with flatten/squeeze-first-dim optimizations.
-
-    When the target shape is a 2-element constant with ``-1`` as the second
-    dimension, emits ``.flatten(1)``. When the first dimension is 1 and the
-    input has a leading batch-1 dimension, swaps the flatten dim from 0 to 1
-    to avoid squeezing the batch.  Falls back to ``.reshape(new_shape)``.
-    """
+    """Generate Reshape code, flattening only when the leading extent is preserved."""
     output = layer.outputs[0].code_name
     _require_min_inputs(layer, 2, "Reshape")
     data = _get_input_code_name_selective(layer.inputs[0])
@@ -1380,7 +1374,15 @@ def _handle_reshape(layer: SemanticLayerIR, layer_name_mapping: dict[str, str]) 
                 dim if d == 0 and dim is not None else d
                 for d, dim in zip(shape_list, resolved, strict=True)
             ]
-        if len(shape_list) == 2 and shape_list[1] == -1:
+        # Flatten keeps axis zero and requires at least one more input axis.
+        if (
+            len(shape_list) == 2
+            and shape_list[1] == -1
+            and shape_list[0] > 0
+            and input_shape is not None
+            and len(input_shape) >= 2
+            and input_shape[0] == shape_list[0]
+        ):
             return f"{output} = {data}.flatten(1)"
         input_has_batch_leading_one = bool(
             input_shape and len(input_shape) >= 1 and input_shape[0] == 1

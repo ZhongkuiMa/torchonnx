@@ -288,6 +288,31 @@ def test_reshape_zero_semantics_match_onnx(target, allowzero, out_shape, tmp_pat
     _assert_matches_ort(model, {"X": _rand(*in_shape)}, tmp_path)
 
 
+@pytest.mark.parametrize(
+    ("declared", "actual", "target", "output"),
+    [
+        ([2, 6], (2, 6), [3, -1], [3, 4]),
+        ([1, 12], (1, 12), [3, -1], [3, 4]),
+        ([12], (12,), [3, -1], [3, 4]),
+        ([12], (12,), [0, -1], [12, 1]),
+        (["N", 6], (2, 6), [3, -1], [3, None]),
+        (["N", 6], (2, 6), [0, -1], ["N", 6]),
+        ([2, 3, 2], (2, 3, 2), [2, -1], [2, 6]),
+    ],
+)
+def test_reshape_infers_the_second_axis_without_assuming_a_batch(
+    declared, actual, target, output, tmp_path
+):
+    """A two-axis target can change the leading extent or increase the rank."""
+    model = _model(
+        [helper.make_node("Reshape", ["X", "shape"], ["Y"])],
+        [_value("X", declared)],
+        [_value("Y", output)],
+        [numpy_helper.from_array(np.array(target, np.int64), "shape")],
+    )
+    _assert_matches_ort(model, {"X": _rand(*actual)}, tmp_path, exact=True)
+
+
 def test_reshape_copies_symbolic_dim(tmp_path):
     """A 0 over a symbolic input dim reads the runtime extent."""
     node = helper.make_node("Reshape", ["X", "shape"], ["Y"])
