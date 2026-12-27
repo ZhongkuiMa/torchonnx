@@ -33,6 +33,7 @@ def _build_wheel(project_root: Path, output_dir: Path) -> Path:
     completed = subprocess.run(
         [
             sys.executable,
+            "-B",
             "-m",
             "build",
             "--wheel",
@@ -41,13 +42,6 @@ def _build_wheel(project_root: Path, output_dir: Path) -> Path:
             str(output_dir),
         ],
         cwd=source_dir,
-        env=dict(
-            os.environ,
-            TMPDIR=str(output_dir),
-            TMP=str(output_dir),
-            TEMP=str(output_dir),
-            PYTHONDONTWRITEBYTECODE="1",
-        ),
         check=False,
         capture_output=True,
         text=True,
