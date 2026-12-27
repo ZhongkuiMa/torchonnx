@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 import shutil
 import subprocess
@@ -139,12 +138,8 @@ def main() -> None:
     """Build the local project and check the resulting publication metadata."""
     project_root = Path(__file__).resolve().parents[1]
     shapeonnx_pin = _read_shapeonnx_pin(project_root)
-    workspace = project_root.parent
-    if (workspace / ".gitmodules").is_file():
-        workspace = workspace.parent
-    home = Path(os.environ.get("POVA_SCRATCH_ROOT") or workspace / ".pova").expanduser()
-    work = Path(os.environ.get("POVA_WORK_ROOT") or home / "work").expanduser() / "torchonnx"
-    if not work.is_absolute() or work.resolve() != work or work.is_relative_to(project_root):
+    work = project_root / "tmp"
+    if work.is_symlink():
         raise ValueError(f"invalid wheel scratch: {work}")
     work.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="wheel-", dir=work) as directory:
