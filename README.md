@@ -162,7 +162,21 @@ pytest tests/test_units/test_torchonnx/ -v   # unit tests
 pytest tests/test_benchmarks/ -v             # benchmark tests
 ```
 
-Benchmark tests require [vnncomp_benchmarks](https://github.com/ChristopherBrix/vnncomp_benchmarks) cloned as a sibling directory.
+Set VNNCOMP_EXPANDED_ROOT to the read-only root of expanded categories.
+Validate the location and build optional test inputs in a new external
+work directory. Use only fixtures from a trusted local run.
+
+```bash
+python tests/test_benchmarks/build_benchmarks.py
+WORK=$(mktemp -d)
+python tests/test_benchmarks/build_test_data.py --output-dir "$WORK/torch-data"
+export TORCHONNX_TEST_DATA_ROOT="$WORK/torch-data"
+```
+
+The configured data root preserves nested model paths. Remove generated
+inputs after testing. Unset the variable to read existing corpus fixtures.
+Conversion candidates require a separate fresh directory. Regression tests
+require reviewed pairs of Python modules and weights.
 
 ## Contributing
 

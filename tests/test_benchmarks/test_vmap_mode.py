@@ -32,12 +32,16 @@ import torch
 from torch.func import vmap
 
 from tests.test_benchmarks.benchmark_utils import (
+    check_destination,
+    conversion_targets,
     find_benchmarks,
     find_models,
     get_model_benchmark_name,
     get_model_data_path,
     get_model_relative_path,
+    model_key,
 )
+from tests.test_benchmarks.build_benchmarks import get_benchmarks_root
 from tests.test_benchmarks.utils import BENCHMARKS_WITHOUT_BATCH_DIM, has_batch_dim
 
 # Tolerance settings (same as test_benchmarks.py)
@@ -269,10 +273,7 @@ def convert_model_vmap(
     model_name = model_path.name
 
     rel_path = get_model_relative_path(model_path, benchmarks_root)
-    pytorch_module_path = output_dir / rel_path.with_suffix(".py")
-    state_dict_path = output_dir / rel_path.with_suffix(".pth")
-
-    pytorch_module_path.parent.mkdir(parents=True, exist_ok=True)
+    pytorch_module_path, state_dict_path = conversion_targets(output_dir, rel_path, benchmarks_root)
 
     try:
         start_time = time.perf_counter()
@@ -319,8 +320,7 @@ def get_vmap_models():
 
     :return: List of model paths for parametrized testing, or pytest.skip marker if empty
     """
-    test_dir = Path(__file__).parent
-    benchmarks_dir = test_dir / "vnncomp_benchmarks"
+    benchmarks_dir = get_benchmarks_root()
     benchmarks = find_benchmarks(str(benchmarks_dir))
     models = find_models(benchmarks, max_per_benchmark=20)
     # Filter to only models without batch dimension
@@ -358,7 +358,7 @@ def test_convert_vmap_model(model_path, output_dir_vmap, benchmarks_root):
 
 @pytest.mark.parametrize("model_path", get_vmap_models())
 @pytest.mark.parametrize("dtype", ["float32", "float64"])
-@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("device", ["cpu", "cuda"] if torch.cuda.is_available() else ["cpu"])
 def test_verify_vmap_vs_standard(model_path, dtype, device, output_dir_vmap, benchmarks_root):
     """Verify vmap mode outputs match standard mode outputs.
 
@@ -375,10 +375,6 @@ def test_verify_vmap_vs_standard(model_path, dtype, device, output_dir_vmap, ben
     :param benchmarks_root: Benchmarks root (from conftest fixture).
 
     """
-    # Skip if CUDA not available
-    if device == "cuda" and not torch.cuda.is_available():
-        assert torch.cuda.is_available(), "CUDA not available"
-
     model_path_obj = Path(model_path)
     rel_path = get_model_relative_path(model_path_obj, benchmarks_root)
 
@@ -391,14 +387,23 @@ def test_verify_vmap_vs_standard(model_path, dtype, device, output_dir_vmap, ben
     assert result_py_vmap.is_file()
     assert result_pth_vmap.is_file()
 
-    # Verify vmap vs standard (simplified check)
-    try:
-        data_path = get_model_data_path(model_path_obj, benchmarks_root)
-        # Verify the files exist and data path is valid
-        assert isinstance(data_path, Path), f"Expected Path, got {type(data_path)}"
-        print(f"\n{rel_path} ({dtype}, {device}): Model files accessible")
-    except (FileNotFoundError, RuntimeError) as e:
-        pytest.fail(f"Error verifying vmap vs standard: {e}")
+    inputs = _load_test_data(get_model_data_path(model_path_obj, benchmarks_root))
+    assert inputs, f"Missing or empty comparison inputs for {rel_path}"
+    standard = convert_model_vmap(
+        model_path_obj, output_dir_vmap.parent / "standard", benchmarks_root, vmap_mode=False
+    )
+    assert standard["success"], standard["error"]
+    status, message, stats = _compare_vmap_vs_standard(
+        result_py_vmap,
+        result_pth_vmap,
+        Path(standard["py_path"]),
+        Path(standard["pth_path"]),
+        inputs,
+        any(b in str(rel_path) for b in VMAP_VERIFICATION_LIMITED_BENCHMARKS),
+        dtype,
+        device,
+    )
+    assert status == "OK", (rel_path, status, message, stats)
 
 
 @pytest.mark.parametrize("model_path", get_vmap_models())
@@ -461,8 +466,8 @@ def convert_models_without_batch_dim(
     :return: Dictionary with overall statistics
     """
     benchmarks_root = Path(benchmark_dir)
-    output_root = Path(output_dir)
-    output_root.mkdir(parents=True, exist_ok=True)
+    output_root = check_destination(Path(output_dir), benchmarks_root)
+    output_root.mkdir(mode=0o700, parents=True)
     models = find_models_without_batch_dim(benchmark_dir, max_per_benchmark)
 
     print(f"\nConverting {len(models)} models WITHOUT batch dim to vmap mode")
@@ -496,7 +501,7 @@ def convert_models_without_batch_dim(
 
     # Save results
     results_file = output_root / "conversion_results.json"
-    with results_file.open("w") as f:
+    with results_file.open("x") as f:
         json.dump(results, f, indent=2)
     print(f"\nResults saved to: {results_file}")
 
@@ -625,8 +630,9 @@ def verify_vmap_vs_standard(
 
         vmap_py = vmap_root / rel_path.with_suffix(".py")
         vmap_pth = vmap_root / rel_path.with_suffix(".pth")
-        standard_py = standard_root / rel_path.with_suffix(".py")
-        standard_pth = standard_root / rel_path.with_suffix(".pth")
+        standard_key = model_key(model_path, benchmarks_root)
+        standard_py = standard_root / standard_key.with_suffix(".py")
+        standard_pth = standard_root / standard_key.with_suffix(".pth")
         data_file = get_model_data_path(model_path, benchmarks_root)
 
         # Check files exist

@@ -37,7 +37,11 @@ def update_benchmark(
     if source.is_symlink() or target.is_symlink() or baselines_dir.is_symlink():
         raise ValueError("refusing a linked benchmark directory")
     # A filtered pytest run only produces some pairs. Never replace the whole directory.
-    files = sorted(p for p in source.iterdir() if p.suffix in {".py", ".pth"})
+    files = sorted(p for p in source.rglob("*") if p.suffix in {".py", ".pth"})
+    for path in files:
+        relative = path.relative_to(source)
+        if (target / relative).resolve() != target.resolve() / relative:
+            raise ValueError(f"redirected baseline path: {relative}")
     if not files or any(
         p.is_symlink() or not p.is_file() or not p.with_suffix(suffix).is_file()
         for p in files
@@ -50,9 +54,13 @@ def update_benchmark(
     target.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=target) as tmp:
         for p in files:
-            shutil.copy2(p, Path(tmp) / p.name)
+            staged = Path(tmp) / p.relative_to(source)
+            staged.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(p, staged)
         for p in files:
-            (Path(tmp) / p.name).replace(target / p.name)
+            relative = p.relative_to(source)
+            (target / relative).parent.mkdir(parents=True, exist_ok=True)
+            (Path(tmp) / relative).replace(target / relative)
     print(f"  [OK] Updated {len(files)} files in {target}")
     return 1, 1
 

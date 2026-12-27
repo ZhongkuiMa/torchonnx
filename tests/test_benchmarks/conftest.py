@@ -6,6 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_benchmarks.benchmark_utils import check_destination
+from tests.test_benchmarks.build_benchmarks import get_benchmarks_root
+
 
 @pytest.fixture(scope="session")
 def benchmarks_root():
@@ -13,7 +16,7 @@ def benchmarks_root():
 
     :return: Path to benchmarks root directory
     """
-    return Path(__file__).parent / "vnncomp_benchmarks"
+    return get_benchmarks_root()
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -27,9 +30,7 @@ def candidates(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPath
     chosen = request.config.getoption("--torchonnx-output")
     if chosen is None:
         return tmp_path_factory.mktemp("torchonnx-candidates")
-    root = chosen.expanduser().resolve()
-    if root.is_relative_to(Path(__file__).resolve().parents[2]):
-        raise ValueError("candidate directory must be outside the checkout")
+    root = check_destination(chosen, get_benchmarks_root())
     root.mkdir(parents=True, mode=0o700)
     return root
 
@@ -70,7 +71,7 @@ def pytest_configure(config):
 
 def pytest_collection_modifyitems(config, items):
     """Skip benchmark-dependent tests if data is missing or parameters are empty."""
-    benchmarks_path = Path(__file__).parent / "vnncomp_benchmarks"
+    benchmarks_path = get_benchmarks_root()
     has_benchmark_dirs = bool(list(benchmarks_path.glob("*/instances.csv")))
 
     if not has_benchmark_dirs:

@@ -22,6 +22,7 @@ import onnxruntime as ort
 import pytest
 
 from tests.test_benchmarks.benchmark_utils import find_benchmarks, find_models
+from tests.test_benchmarks.build_benchmarks import get_benchmarks_root
 from tests.test_benchmarks.test_torchonnx import _run_onnx_model, _run_pytorch_module
 from torchonnx import TorchONNX
 
@@ -40,7 +41,7 @@ _SKIP_BENCHMARKS: frozenset[str] = frozenset()
 
 def _discover_2025_models() -> list[str | None]:
     """Collect the first ONNX model of each vnncomp2025 benchmark."""
-    corpus = Path(__file__).parent / "vnncomp_benchmarks"
+    corpus = get_benchmarks_root()
     if not corpus.exists():
         return [None]
     benchmarks = [b for b in find_benchmarks(str(corpus)) if b.name not in _SKIP_BENCHMARKS]

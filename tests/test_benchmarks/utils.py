@@ -2,13 +2,14 @@
 
 __docformat__ = "restructuredtext"
 
+import os
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 from onnx import ModelProto
 
-from tests.test_benchmarks.benchmark_utils import get_benchmark_dir
+from tests.test_benchmarks.benchmark_utils import get_benchmark_dir, get_model_data_path
 
 
 def load_onnx_model(onnx_path: str) -> ModelProto:
@@ -303,13 +304,13 @@ def load_test_inputs(onnx_path: str, benchmarks_dir: str = "benchmarks") -> list
     except FileNotFoundError as error:
         raise FileNotFoundError(f"Cannot load test inputs: {error}") from error
 
-    model_name = Path(onnx_path).stem
-
-    # Try pre-computed data first
-    data_file = benchmark_dir / "data" / f"{model_name}.npz"
+    data_file = get_model_data_path(Path(onnx_path), benchmark_dir.parent)
     precomputed_inputs = _load_precomputed_data(data_file)
     if precomputed_inputs:
         return precomputed_inputs
+
+    if os.environ.get("TORCHONNX_TEST_DATA_ROOT"):
+        raise ValueError(f"invalid configured test inputs: {data_file}")
 
     # Fallback to vnnlib_data
     onnx_rel_path = str(Path(onnx_path).relative_to(benchmark_dir)).replace("\\", "/")

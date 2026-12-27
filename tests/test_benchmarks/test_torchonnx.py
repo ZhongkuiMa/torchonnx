@@ -18,12 +18,16 @@ import pytest
 import torch
 
 from tests.test_benchmarks.benchmark_utils import (
+    check_destination,
+    conversion_targets,
     find_benchmarks,
     find_models,
     get_model_benchmark_name,
     get_model_data_path,
     get_model_relative_path,
+    model_key,
 )
+from tests.test_benchmarks.build_benchmarks import get_benchmarks_root
 
 TOLERANCE_EPSILON = 1e-10
 TOLERANCE_TIER1_ABS = 1e-6
@@ -300,12 +304,8 @@ def convert_model(
     """
     benchmark_name = get_model_benchmark_name(model_path)
     model_name = model_path.name
-    model_stem = model_path.stem
-
-    pytorch_module_path = output_dir / benchmark_name / f"{model_stem}.py"
-    state_dict_path = output_dir / benchmark_name / f"{model_stem}.pth"
-
-    pytorch_module_path.parent.mkdir(parents=True, exist_ok=True)
+    key = model_key(model_path, benchmarks_root)
+    pytorch_module_path, state_dict_path = conversion_targets(output_dir, key, benchmarks_root)
 
     try:
         start_time = time.perf_counter()
@@ -350,8 +350,7 @@ def get_benchmark_models():
 
     :return: List of model paths for parametrized testing, or pytest.skip marker if empty
     """
-    test_dir = Path(__file__).parent
-    benchmarks_dir = test_dir / "vnncomp_benchmarks"
+    benchmarks_dir = get_benchmarks_root()
     benchmarks = find_benchmarks(str(benchmarks_dir))
     models = find_models(benchmarks, max_per_benchmark=20)
     model_list = [str(m) for m in models]
@@ -467,11 +466,9 @@ def test_verify_model_against_original(
 
     # Get paths
     model_path_obj = Path(model_path)
-    benchmark_name = get_model_benchmark_name(model_path_obj)
-    model_stem = model_path_obj.stem
-    rel_path = Path(benchmark_name) / model_stem
-    result_py = output_dir_baselines / benchmark_name / f"{model_stem}.py"
-    result_pth = output_dir_baselines / benchmark_name / f"{model_stem}.pth"
+    rel_path = model_key(model_path_obj, benchmarks_root)
+    result_py = output_dir_baselines / rel_path.with_suffix(".py")
+    result_pth = output_dir_baselines / rel_path.with_suffix(".pth")
     data_file = get_model_data_path(model_path_obj, benchmarks_root)
 
     result = convert_model(model_path_obj, output_dir_baselines, benchmarks_root)
@@ -523,8 +520,8 @@ def convert_all_models(
     :return: Dictionary with overall statistics
     """
     benchmarks_root = Path(benchmark_dir)
-    output_root = Path(output_dir)
-    output_root.mkdir(parents=True, exist_ok=True)
+    output_root = check_destination(Path(output_dir), benchmarks_root)
+    output_root.mkdir(mode=0o700, parents=True)
     benchmarks = find_benchmarks(benchmark_dir)
     models = find_models(benchmarks, max_per_benchmark)
 
@@ -911,7 +908,7 @@ def _print_verification_summary(
 
 def verify_benchmarks(
     results_dir: str,
-    benchmarks_dir: str = "vnncomp_benchmarks",
+    benchmarks_dir: str | None = None,
     max_per_benchmark: int = 20,
     dtype: str = "float32",
     device: str = "cpu",
@@ -934,6 +931,7 @@ def verify_benchmarks(
     :return: Dictionary with verification results
     """
     results_path = Path(results_dir)
+    benchmarks_dir = benchmarks_dir or str(get_benchmarks_root())
     benchmarks_path = Path(benchmarks_dir)
     _validate_verification_directories(results_path, benchmarks_path)
 
@@ -954,7 +952,7 @@ def verify_benchmarks(
     max_rel_errors = []
 
     for i, benchmark_onnx_file in enumerate(benchmark_models):
-        rel_path = get_model_relative_path(benchmark_onnx_file, benchmarks_path)
+        rel_path = model_key(benchmark_onnx_file, benchmarks_path)
         print(f"[{i + 1}/{len(benchmark_models)}] {rel_path}...", end=" ")
 
         result_file = results_path / rel_path.with_suffix(".py")

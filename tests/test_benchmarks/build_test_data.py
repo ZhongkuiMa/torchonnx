@@ -1,13 +1,10 @@
-"""Build test data from vnncomp_benchmarks for torchonnx conversion tests.
-
-Generates test inputs and outputs for ONNX models to support the test_benchmarks.py
-conversion pipeline. This reduces model processing time by pre-computing reference outputs.
-"""
+"""Build reference data in a new external directory from a read-only expanded corpus."""
 
 __docformat__ = "restructuredtext"
 
-import csv
-import time
+import argparse
+import shlex
+import tempfile
 from pathlib import Path
 from typing import Any, cast
 
@@ -15,44 +12,29 @@ import numpy as np
 import onnx
 import onnxruntime as ort
 
+if __package__:
+    from tests.test_benchmarks.benchmark_utils import (
+        check_destination,
+        find_benchmarks,
+        get_model_data_path,
+        read_instances_csv,
+    )
+    from tests.test_benchmarks.build_benchmarks import corpus_member, get_benchmarks_root
+else:
+    from benchmark_utils import (
+        check_destination,
+        find_benchmarks,
+        get_model_data_path,
+        read_instances_csv,
+    )
+    from build_benchmarks import corpus_member, get_benchmarks_root
 
-def get_models_from_benchmarks(benchmark_dir: Path, max_models: int = 20):
-    """Get list of ONNX models from benchmark directory.
 
-    :param benchmark_dir: Benchmark directory path.
-
-    :param max_models: Maximum number of models to process.
-
-    :return: List of ONNX model paths
-    """
-    instances_csv = benchmark_dir / "instances.csv"
-    if not instances_csv.exists():
-        return []
-
-    seen_models = set()
-    models = []
-
-    with instances_csv.open() as f:
-        reader = csv.reader(f)
-        next(reader)  # Skip header
-
-        for row in reader:
-            if len(row) < 1:
-                continue
-
-            onnx_path = row[0].strip()
-
-            # Only process each model once
-            if onnx_path not in seen_models:
-                seen_models.add(onnx_path)
-                model_full_path = benchmark_dir / onnx_path
-                if model_full_path.exists():
-                    models.append(model_full_path)
-
-                if len(models) >= max_models:
-                    break
-
-    return models
+def get_models_from_benchmarks(benchmark_dir: Path, max_models: int = 20) -> list[Path]:
+    """Select distinct models in declaration order."""
+    rows = read_instances_csv(benchmark_dir)
+    models = dict.fromkeys(model for model, _, _ in rows)
+    return [corpus_member(benchmark_dir, name) for name in list(models)[:max_models]]
 
 
 def _get_model_input_info(onnx_path: Path) -> tuple[str, list[int]] | None:
@@ -147,7 +129,8 @@ def generate_test_data(
         }
 
         output_file = output_dir / f"{onnx_path.stem}.npz"
-        np.savez_compressed(output_file, **cast(dict[str, Any], results))
+        with output_file.open("xb") as stream:
+            np.savez_compressed(stream, **cast(dict[str, Any], results))
 
         return True
 
@@ -157,80 +140,51 @@ def generate_test_data(
 
 
 def build_test_data(
-    benchmarks_root: str = "vnncomp_benchmarks",
-    max_per_benchmark: int = 20,
-):
-    """Build test data from benchmarks.
+    benchmarks_root: Path | None, output_dir: Path, max_per_benchmark: int = 20
+) -> int:
+    """Publish only a complete fixture set, retaining the first property per model."""
+    if max_per_benchmark < 1:
+        raise ValueError("max-per-benchmark must be positive")
+    corpus = get_benchmarks_root(benchmarks_root, required=True)
+    output = check_destination(output_dir, corpus)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    count = 0
+    with tempfile.TemporaryDirectory(dir=output.parent, prefix=".torchonnx-data-") as temp:
+        stage = Path(temp) / "generated"
+        stage.mkdir(mode=0o700)
+        for category in find_benchmarks(str(corpus)):
+            for model in get_models_from_benchmarks(category, max_per_benchmark):
+                dest = get_model_data_path(model, corpus, data_root=stage)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                if dest.exists(follow_symlinks=False):
+                    raise ValueError(f"duplicate fixture output for {model}")
+                if not generate_test_data(model, dest.parent) or not dest.is_file():
+                    raise ValueError(f"could not generate test data for {model}")
+                count += 1
+        if not count:
+            raise ValueError(f"no models found in {corpus}")
+        if output.exists(follow_symlinks=False):
+            raise FileExistsError(output)
+        stage.rename(output)
+    return count
 
-    Data files are saved in vnncomp_benchmarks/benchmark_name/data/
-    to match expected structure from load_test_inputs().
 
-    :param benchmarks_root: Root directory with benchmarks (symlink).
-
-    :param max_per_benchmark: Maximum models per benchmark.
-
-    """
-    benchmarks_path = Path(benchmarks_root)
-
-    if not benchmarks_path.exists():
-        print(f"Error: {benchmarks_root} not found")
-        return
-
-    # Get all benchmark directories
-    benchmark_dirs = sorted(
-        [d for d in benchmarks_path.iterdir() if d.is_dir() and not d.name.startswith(".")]
+def main() -> None:
+    """Generate optional test data and print the corresponding reader setting."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--benchmarks-root", type=Path)
+    parser.add_argument("--output-dir", required=True, type=Path)
+    parser.add_argument("--max-per-benchmark", type=int, default=20)
+    args = parser.parse_args()
+    try:
+        count = build_test_data(args.benchmarks_root, args.output_dir, args.max_per_benchmark)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    print(f"Generated {count} model fixtures")
+    print(
+        f"export TORCHONNX_TEST_DATA_ROOT={shlex.quote(str(args.output_dir.expanduser().resolve()))}"
     )
-
-    print(f"Building test data from {len(benchmark_dirs)} benchmarks")
-    print(f"Max {max_per_benchmark} models per benchmark")
-    print("=" * 70)
-
-    total_models = 0
-    total_success = 0
-    start_time = time.perf_counter()
-
-    for benchmark_dir in benchmark_dirs:
-        benchmark_name = benchmark_dir.name
-
-        # Get models
-        models = get_models_from_benchmarks(benchmark_dir, max_per_benchmark)
-
-        if not models:
-            continue
-
-        # Create data subdirectory inside benchmark directory
-        output_dir = benchmark_dir / "data"
-        output_dir.mkdir(exist_ok=True)
-
-        success = 0
-        for model_path in models:
-            total_models += 1
-
-            if generate_test_data(model_path, output_dir):
-                success += 1
-                total_success += 1
-
-        print(f"[{benchmark_name}] Processed {success}/{len(models)} models")
-
-    elapsed = time.perf_counter() - start_time
-
-    print("=" * 70)
-    print(f"Total: {total_success}/{total_models} models processed")
-    print(f"Time: {elapsed:.1f}s")
-    print(f"\nData saved in: {benchmarks_path.absolute()}/*/data/")
-    npz_files = list(benchmarks_path.rglob("data/*.npz"))
-    if npz_files:
-        total_size = sum(f.stat().st_size for f in npz_files) / 1024 / 1024
-        print(f"Files: {len(npz_files)}")
-        print(f"Size: {total_size:.1f} MB")
 
 
 if __name__ == "__main__":
-    import sys
-
-    max_models = 20
-    if len(sys.argv) > 1:
-        max_models = int(sys.argv[1])
-
-    print(f"\nBuilding test data with max_per_benchmark={max_models}")
-    build_test_data(max_per_benchmark=max_models)
+    main()

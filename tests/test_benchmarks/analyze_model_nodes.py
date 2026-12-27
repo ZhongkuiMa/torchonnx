@@ -9,15 +9,13 @@ __docformat__ = "restructuredtext"
 
 import argparse
 import importlib.util
-import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
 import onnx
 import onnxruntime as ort
 import torch
-
-sys.path.insert(0, "..")
 
 
 def load_pytorch_module(module_path: str, state_dict_path: str):
@@ -159,17 +157,17 @@ def _run_onnx_with_intermediates(
     """
     try:
         modified_model = create_intermediate_onnx_model(onnx_model_path, intermediate_names)
-        temp_model_path = Path(onnx_model_path).parent / "temp_intermediate.onnx"
-        onnx.save(modified_model, str(temp_model_path))
+        with tempfile.TemporaryDirectory(prefix="torchonnx-inspect-") as temp:
+            temp_model_path = Path(temp) / "temp_intermediate.onnx"
+            onnx.save(modified_model, str(temp_model_path))
 
-        session = ort.InferenceSession(str(temp_model_path), providers=["CPUExecutionProvider"])
-        input_name = session.get_inputs()[0].name
+            session = ort.InferenceSession(str(temp_model_path), providers=["CPUExecutionProvider"])
+            input_name = session.get_inputs()[0].name
 
-        onnx_outputs = session.run(None, {input_name: input_data})
-        output_names = [out.name for out in session.get_outputs()]
-        onnx_results = dict(zip(output_names, onnx_outputs, strict=False))
+            onnx_outputs = session.run(None, {input_name: input_data})
+            output_names = [out.name for out in session.get_outputs()]
+            onnx_results = dict(zip(output_names, onnx_outputs, strict=False))
 
-        temp_model_path.unlink()
         print(f"[OK] ONNX model executed, captured {len(onnx_results)} outputs\n")
         return onnx_results
     except (RuntimeError, ValueError, OSError) as e:
