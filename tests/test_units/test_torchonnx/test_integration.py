@@ -192,6 +192,53 @@ def test_convert_model_vnnlib2_like_flat_binding_matches_onnxruntime(
         np.testing.assert_array_equal(actual_output.detach().numpy(), expected_output)
 
 
+@pytest.mark.parametrize(
+    ("op", "attrs", "output_shape"),
+    [
+        ("Conv", {"strides": [2, 1]}, [1, 1, 2, 6]),
+        ("ConvTranspose", {"strides": [2, 1], "output_padding": [1, 0]}, [1, 1, 8, 6]),
+        ("AveragePool", {"count_include_pad": 1}, [1, 1, 4, 6]),
+        ("MaxPool", {}, [1, 1, 4, 6]),
+    ],
+)
+def test_asymmetric_spatial_boundaries_match_original_graph(tmp_path, op, attrs, output_shape):
+    data = onnx.helper.make_tensor_value_info("data", onnx.TensorProto.FLOAT, [1, 1, 4, 6])
+    output = onnx.helper.make_tensor_value_info("output", onnx.TensorProto.FLOAT, output_shape)
+    inputs = ["data"]
+    weights = []
+    if op.startswith("Conv"):
+        inputs.append("weight")
+        w = np.arange(6, dtype=np.float32).reshape(1, 1, 2, 3)
+        weights.append(onnx.numpy_helper.from_array(w, name="weight"))
+    node = onnx.helper.make_node(
+        op, inputs, ["output"], kernel_shape=[2, 3], pads=[1, 0, 0, 2], **attrs
+    )
+    graph = onnx.helper.make_graph([node], "per_side", [data], [output], weights)
+    model = onnx.helper.make_model(graph, opset_imports=[onnx.helper.make_opsetid("", 20)])
+    values = -np.arange(1, 25, dtype=np.float32).reshape(1, 1, 4, 6)
+    _assert_converted_model_matches_onnxruntime(model, values, tmp_path, "per_side")
+
+
+@pytest.mark.parametrize(
+    ("op", "attrs", "match"),
+    [
+        ("AveragePool", {}, "fixed divisor"),
+        ("MaxPool", {"ceil_mode": 1}, "floor mode"),
+        ("MaxPool", {"dilations": [2, 1]}, "undilated"),
+    ],
+)
+def test_rejects_asymmetric_windows_that_need_distinct_border_rules(op, attrs, match):
+    data = onnx.helper.make_tensor_value_info("data", onnx.TensorProto.FLOAT, [1, 1, 4, 6])
+    output = onnx.helper.make_tensor_value_info("output", onnx.TensorProto.FLOAT, [1, 1, 4, 6])
+    node = onnx.helper.make_node(
+        op, ["data"], ["output"], kernel_shape=[2, 3], pads=[1, 0, 0, 2], **attrs
+    )
+    graph = onnx.helper.make_graph([node], "per_side", [data], [output])
+    model = onnx.helper.make_model(graph, opset_imports=[onnx.helper.make_opsetid("", 20)])
+    with pytest.raises(ValueError, match=match):
+        build_semantic_ir(build_model_ir(model))
+
+
 def test_atan_matches_onnxruntime(tmp_path: Path) -> None:
     """Atan lowers to the exact elementwise PyTorch operation."""
     data_info = onnx.helper.make_tensor_value_info("data", onnx.TensorProto.FLOAT, [7])

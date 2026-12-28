@@ -162,6 +162,7 @@ class SemanticLayerIR:
         optional slots.
     :param outputs: Ordered list of typed outputs (all VariableInfo).
     :param arguments: Literal arguments (for __init__ or forward()).
+    :param spatial_padding: Explicit PyTorch padding pairs or a post-convolution crop.
 
     """
 
@@ -179,6 +180,7 @@ class SemanticLayerIR:
 
     # Arguments (unified - for both __init__ and forward())
     arguments: list[ArgumentInfo]
+    spatial_padding: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)

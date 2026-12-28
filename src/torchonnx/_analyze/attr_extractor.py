@@ -47,6 +47,50 @@ def _scan_attrs(default_attrs: dict[str, Any], attrs) -> dict[str, Any]:
     return result
 
 
+def split_spatial_padding(
+    node: NodeProto, initializers: dict[str, TensorProto]
+) -> tuple[NodeProto, tuple[int, ...]]:
+    """Separate a module's asymmetric border from its symmetric kernel.
+
+    :param node: Original ONNX node. The returned node may be a copy.
+    :param initializers: Weights used to resolve the convolution rank.
+    :return: Kernel node and explicit padding pairs in PyTorch order.
+    :raises ValueError: For malformed or unsupported asymmetric windows.
+    """
+    op = node.op_type
+    if op not in {"Conv", "ConvTranspose", "AveragePool", "MaxPool"}:
+        return node, ()
+    attrs = _scan_attrs({}, node.attribute)
+    pads = attrs.get("pads", ())
+    if not pads:
+        return node, ()
+    if op in {"Conv", "ConvTranspose"}:
+        if len(node.input) < 2 or node.input[1] not in initializers:
+            # Functional convolutions have no static module to wrap.
+            return node, ()
+        rank = len(initializers[node.input[1]].dims) - 2
+    else:
+        rank = len(attrs.get("kernel_shape", ()))
+    if len(pads) != 2 * rank or any(p < 0 for p in pads):
+        raise ValueError(f"Invalid {op} pads: {pads}")
+    if pads[:rank] == pads[rank:]:
+        return node, ()
+    if attrs.get("ceil_mode") or (op == "AveragePool" and attrs.get("count_include_pad", 0) != 1):
+        raise ValueError(f"Asymmetric {op} requires floor mode and a fixed divisor")
+    if op == "MaxPool" and (
+        any(d != 1 for d in attrs.get("dilations", ()))
+        or any(max(pads[i], pads[i + rank]) >= k for i, k in enumerate(attrs["kernel_shape"]))
+    ):
+        raise ValueError("Asymmetric MaxPool needs undilated windows intersecting the input")
+
+    kernel = NodeProto()
+    kernel.CopyFrom(node)
+    next(a for a in kernel.attribute if a.name == "pads").ints[:] = [0] * len(pads)
+    # Negative F.pad entries crop the output of ConvTranspose.
+    sign = -1 if op == "ConvTranspose" else 1
+    return kernel, tuple(sign * pads[j] for i in reversed(range(rank)) for j in (i, i + rank))
+
+
 def _check_pads_symmetric(pads: tuple[int, ...]) -> None:
     """
     Verify that padding is symmetric.

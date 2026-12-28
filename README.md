@@ -132,6 +132,12 @@ TorchONNX is a 5-stage compiler:
 
 Transformer architectures are decomposed into these basic operations.
 
+Static Conv and ConvTranspose support distinct begin and end pads, through
+input padding and output cropping respectively. Floor-mode pooling supports
+asymmetric pads for fixed-divisor averages and undilated, value-only maxima
+whose windows intersect the input. Asymmetric ceil-mode windows, averages
+excluding pads, and dynamic convolution weights remain unsupported.
+
 Generated modules preserve ONNX forward values, shapes, and dtypes and depend
 only on PyTorch at runtime. Operators without an exact pure-PyTorch conversion,
 including fused QLinear kernels, are rejected instead of delegated to ONNX

@@ -31,6 +31,13 @@ def _handle_generic_layer(layer: SemanticLayerIR, layer_name_mapping: dict[str, 
     clean_name = layer_name_mapping.get(layer.name, layer.name)
 
     # Generate call
+    if layer.spatial_padding:
+        (data,) = input_names
+        if layer.onnx_op_type == "ConvTranspose":
+            return f"{output_name} = F.pad(self.{clean_name}({data}), {layer.spatial_padding})"
+        mode = ", mode='replicate'" if layer.onnx_op_type == "MaxPool" else ""
+        padded = f"F.pad({data}, {layer.spatial_padding}{mode})"
+        return f"{output_name} = self.{clean_name}({padded})"
     if len(input_names) == 1:
         return f"{output_name} = self.{clean_name}({input_names[0]})"
     # Multiple inputs (rare for layers)

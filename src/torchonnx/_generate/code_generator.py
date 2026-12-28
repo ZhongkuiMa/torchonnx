@@ -591,7 +591,9 @@ def _generate_imports(semantic_ir: SemanticModelIR) -> str:
         imports.append("import numpy as np")
 
     # Check if F.* operations are used
-    needs_functional = any(layer.pytorch_type.startswith("F.") for layer in semantic_ir.layers)
+    needs_functional = any(
+        layer.pytorch_type.startswith("F.") or layer.spatial_padding for layer in semantic_ir.layers
+    )
 
     if needs_functional:
         imports.append("import torch.nn.functional as F")

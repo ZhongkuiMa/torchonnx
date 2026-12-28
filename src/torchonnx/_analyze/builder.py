@@ -7,6 +7,7 @@ to PyTorch-style typed containers with resolved tensor data.
 __docformat__ = "restructuredtext"
 __all__ = ["build_semantic_ir"]
 
+from torchonnx._analyze.attr_extractor import split_spatial_padding
 from torchonnx._analyze.tensor_classifier import classify_inputs, classify_outputs
 from torchonnx._analyze.type_mapping import (
     convert_to_pytorch_type,
@@ -63,7 +64,8 @@ def _build_semantic_layer_ir(
     :return: Semantic layer IR with typed inputs/outputs
     """
     # Get PyTorch type from ONNX node
-    pytorch_type = convert_to_pytorch_type(layer_ir.node, model_ir.initializers)
+    kernel, spatial_padding = split_spatial_padding(layer_ir.node, model_ir.initializers)
+    pytorch_type = convert_to_pytorch_type(kernel, model_ir.initializers)
 
     # Classify operator type
     operator_class = _classify_operator_class(pytorch_type)
@@ -71,7 +73,7 @@ def _build_semantic_layer_ir(
     # Extract arguments for constructor/function call
     arguments = []
     if operator_class == OperatorClass.LAYER and is_layer_with_args(pytorch_type):
-        raw_args = extract_layer_args(layer_ir.node, model_ir.initializers)
+        raw_args = extract_layer_args(kernel, model_ir.initializers)
         # Convert dict to list[ArgumentInfo]
         # Note: extract_layer_args should be updated to return list[ArgumentInfo] directly
         # For now, convert the dict format
@@ -131,6 +133,7 @@ def _build_semantic_layer_ir(
         outputs=outputs,
         # Arguments
         arguments=arguments,
+        spatial_padding=spatial_padding,
     )
 
 
