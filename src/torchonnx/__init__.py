@@ -4,7 +4,7 @@
 """
 
 __docformat__ = "restructuredtext"
-__version__ = "2026.12.3"
+__version__ = "2027.1.0"
 __all__ = [
     "BENCHMARKS_WITHOUT_BATCH_DIM",
     "ConversionResult",
